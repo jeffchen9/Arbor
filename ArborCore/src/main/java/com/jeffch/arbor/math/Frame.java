@@ -28,7 +28,7 @@ import java.util.List;
  * @param normal   Unit direction perpendicular to the tangent, used as the zero angle for roll.
  * @param binormal Unit direction perpendicular to both the tangent and the normal.
  */
-public record Frame(Vec3 tangent, Vec3 normal, Vec3 binormal) {
+public record Frame(Vector3d tangent, Vector3d normal, Vector3d binormal) {
 
   /**
    * One frame per point. Each normal is the previous one turned by exactly the bend between neighboring tangents,
@@ -37,12 +37,12 @@ public record Frame(Vec3 tangent, Vec3 normal, Vec3 binormal) {
    * @param points        Points along a curve.
    * @param initialNormal Preferred normal for the first point; only its part perpendicular to the tangent is used.
    */
-  public static List<Frame> parallelTransport(List<Vec3> points, Vec3 initialNormal) {
+  public static List<Frame> parallelTransport(List<Vector3d> points, Vector3d initialNormal) {
     List<Frame> frames = new ArrayList<>(points.size());
-    Vec3 previousTangent = null;
-    Vec3 normal = null;
+    Vector3d previousTangent = null;
+    Vector3d normal = null;
     for (int i = 0; i < points.size(); i++) {
-      Vec3 tangent = tangentAt(points, i, previousTangent);
+      Vector3d tangent = tangentAt(points, i, previousTangent);
       if (normal == null) {
         normal = orthogonalNormal(tangent, initialNormal);
       } else {
@@ -62,12 +62,12 @@ public record Frame(Vec3 tangent, Vec3 normal, Vec3 binormal) {
    * @param index    Position of the point.
    * @param previous Tangent of the point before, used where two points coincide; null at the start.
    */
-  private static Vec3 tangentAt(List<Vec3> points, int index, Vec3 previous) {
+  private static Vector3d tangentAt(List<Vector3d> points, int index, Vector3d previous) {
     int from = index == points.size() - 1 ? Math.max(0, index - 1) : index;
     int to = Math.min(points.size() - 1, from + 1);
-    Vec3 tangent = points.get(to).sub(points.get(from)).normalized();
-    if (tangent.equals(Vec3.ZERO)) {
-      return previous == null ? Vec3.UP : previous;
+    Vector3d tangent = points.get(to).sub(points.get(from)).normalized();
+    if (tangent.equals(Vector3d.ZERO)) {
+      return previous == null ? Vector3d.UP : previous;
     }
     return tangent;
   }
@@ -80,13 +80,13 @@ public record Frame(Vec3 tangent, Vec3 normal, Vec3 binormal) {
    * @param from   Direction before.
    * @param to     Direction after.
    */
-  private static Vec3 transport(Vec3 normal, Vec3 from, Vec3 to) {
-    Vec3 axis = from.cross(to);
+  private static Vector3d transport(Vector3d normal, Vector3d from, Vector3d to) {
+    Vector3d axis = from.cross(to);
     double sine = axis.length();
     if (sine < 1e-12) {
       return normal;
     }
-    Vec3 unit = axis.scale(1 / sine);
+    Vector3d unit = axis.scale(1 / sine);
     double cosine = from.dot(to);
     return normal.scale(cosine)
             .add(unit.cross(normal).scale(sine))
@@ -100,10 +100,10 @@ public record Frame(Vec3 tangent, Vec3 normal, Vec3 binormal) {
    * @param tangent   Unit tangent.
    * @param candidate Vector to straighten.
    */
-  private static Vec3 orthogonalNormal(Vec3 tangent, Vec3 candidate) {
-    Vec3 normal = candidate.sub(tangent.scale(candidate.dot(tangent)));
+  private static Vector3d orthogonalNormal(Vector3d tangent, Vector3d candidate) {
+    Vector3d normal = candidate.sub(tangent.scale(candidate.dot(tangent)));
     if (normal.length() < 1e-6) {
-      Vec3 axis = Math.abs(tangent.x()) < 0.9 ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1);
+      Vector3d axis = Math.abs(tangent.x()) < 0.9 ? new Vector3d(1, 0, 0) : new Vector3d(0, 0, 1);
       normal = axis.sub(tangent.scale(axis.dot(tangent)));
     }
     return normal.normalized();

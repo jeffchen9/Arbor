@@ -21,7 +21,7 @@ package com.jeffch.arbor.shape;
 import com.jeffch.arbor.foliage.DensityField;
 import com.jeffch.arbor.math.TreeRandom;
 import com.jeffch.arbor.math.ValueNoise3;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.PlantLayer;
 import com.jeffch.arbor.preset.SpeciesPreset;
 import com.jeffch.arbor.preset.WeightedBlocks;
@@ -315,7 +315,7 @@ public final class PlantLayerPlacer {
       }
       for (Branch branch : skeleton.branches()) {
         for (Node node : branch.nodes()) {
-          Vec3 p = node.position();
+          Vector3d p = node.position();
           widen(low, high, new int[]{(int) Math.floor(p.x()), (int) Math.floor(p.y()), (int) Math.floor(p.z())});
         }
       }
@@ -371,7 +371,7 @@ public final class PlantLayerPlacer {
           continue;
         }
         for (Node node : branch.nodes()) {
-          Vec3 p = node.position();
+          Vector3d p = node.position();
           int y = (int) Math.floor(p.y());
           lowestY = Math.min(lowestY, y);
           highestY = Math.max(highestY, y);
@@ -414,7 +414,7 @@ public final class PlantLayerPlacer {
      * @param z Voxel z.
      */
     double distance(int x, int y, int z) {
-      Vec3 centered = axis.recenter(new Vec3(x + 0.5, y + 0.5, z + 0.5));
+      Vector3d centered = axis.recenter(new Vector3d(x + 0.5, y + 0.5, z + 0.5));
       return StrictMath.hypot(centered.x() - 0.5, centered.z() - 0.5);
     }
 

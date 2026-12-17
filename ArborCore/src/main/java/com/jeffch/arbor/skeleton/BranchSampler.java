@@ -19,7 +19,7 @@
 package com.jeffch.arbor.skeleton;
 
 import com.jeffch.arbor.math.Frame;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,7 +36,11 @@ public final class BranchSampler {
    */
   private final double[] arc;
   private final double length;
-  private final Vec3 initialNormal;
+  /**
+   * The length the branch had before crown shyness cut it short; its children grow as on the uncut branch.
+   */
+  private final double natural;
+  private final Vector3d initialNormal;
   /**
    * Orientation at each node, built on first use since most branches never need it.
    */
@@ -48,14 +52,23 @@ public final class BranchSampler {
    * @param branch Branch to sample.
    */
   public BranchSampler(Branch branch) {
-    this(branch, new Vec3(1, 0, 0));
+    this(branch, new Vector3d(1, 0, 0));
   }
 
   /**
    * @param branch        Branch to sample.
    * @param initialNormal Normal for the first frame, normally the parent's normal where this branch starts.
    */
-  public BranchSampler(Branch branch, Vec3 initialNormal) {
+  public BranchSampler(Branch branch, Vector3d initialNormal) {
+    this(branch, initialNormal, Double.NaN);
+  }
+
+  /**
+   * @param branch        Branch to sample.
+   * @param initialNormal Normal for the first frame, normally the parent's normal where this branch starts.
+   * @param natural       Length before crown shyness cut the branch short, or NaN when it was not cut.
+   */
+  public BranchSampler(Branch branch, Vector3d initialNormal, double natural) {
     this.branch = branch;
     this.initialNormal = initialNormal;
     List<Node> nodes = branch.nodes();
@@ -64,6 +77,7 @@ public final class BranchSampler {
       arc[i] = arc[i - 1] + nodes.get(i).position().sub(nodes.get(i - 1).position()).length();
     }
     length = arc[arc.length - 1];
+    this.natural = Double.isNaN(natural) ? length : natural;
   }
 
   public Branch branch() {
@@ -75,11 +89,28 @@ public final class BranchSampler {
   }
 
   /**
+   * The length before crown shyness cut the branch short; the length itself when it was not cut.
+   */
+  public double naturalLength() {
+    return natural;
+  }
+
+  /**
+   * A fraction of the uncut branch's length as a fraction of this branch's length: the same point, since the cut
+   * branch follows the uncut one up to its cut. Above 1 past the cut.
+   *
+   * @param t Fraction of the uncut length.
+   */
+  public double fromNatural(double t) {
+    return natural == length ? t : t * natural / length;
+  }
+
+  /**
    * The point at fraction {@code t} of the length, between the two nearest nodes.
    *
    * @param t Fraction of the length, from 0 to 1.
    */
-  public Vec3 point(double t) {
+  public Vector3d point(double t) {
     int segment = segment(t);
     return node(segment).position().lerp(node(segment + 1).position(), fraction(t, segment));
   }
@@ -115,8 +146,8 @@ public final class BranchSampler {
     List<Bend> bends = new ArrayList<>();
     List<Node> nodes = branch.nodes();
     for (int i = 1; i < nodes.size() - 1; i++) {
-      Vec3 before = nodes.get(i).position().sub(nodes.get(i - 1).position()).normalized();
-      Vec3 after = nodes.get(i + 1).position().sub(nodes.get(i).position()).normalized();
+      Vector3d before = nodes.get(i).position().sub(nodes.get(i - 1).position()).normalized();
+      Vector3d after = nodes.get(i + 1).position().sub(nodes.get(i).position()).normalized();
       double cosine = Math.clamp(before.dot(after), -1, 1);
       bends.add(new Bend(length <= 0 ? 0 : arc[i] / length, StrictMath.toDegrees(StrictMath.acos(cosine))));
     }

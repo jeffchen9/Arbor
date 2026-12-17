@@ -25,7 +25,9 @@ import com.jeffch.arbor.preset.BlockSettings;
 import com.jeffch.arbor.preset.WeightedBlocks;
 import com.jeffch.arbor.skeleton.Skeleton;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,8 +36,9 @@ import java.util.Map;
  *
  * @param picks     One block standing for each role that is on; a missing role is off.
  * @param placement What varies the block by position, or null when each role always uses its pick.
+ * @param merged    For blocks merged from several trees, which tree owns each voxel; null for one tree.
  */
-public record TreeBlocks(Map<BlockRole, String> picks, Placement placement) {
+public record TreeBlocks(Map<BlockRole, String> picks, Placement placement, Merged merged) {
   private static final long GOLDEN = 0x9E3779B97F4A7C15L;
 
   public TreeBlocks {
@@ -44,6 +47,50 @@ public record TreeBlocks(Map<BlockRole, String> picks, Placement placement) {
 
   public TreeBlocks(Map<BlockRole, String> picks) {
     this(picks, null);
+  }
+
+  /**
+   * One tree's blocks, chosen by role and placement.
+   *
+   * @param picks     One block standing for each role that is on.
+   * @param placement What varies the block by position, or null.
+   */
+  public TreeBlocks(Map<BlockRole, String> picks, Placement placement) {
+    this(picks, placement, null);
+  }
+
+  /**
+   * Copies several trees' shapes into one grid, each moved by its offset, and returns blocks that resolve every copied
+   * voxel exactly as its own tree would. Where trees claim the same voxel the earlier one keeps it. The result's picks
+   * are every role any tree uses, each standing for the first tree's block.
+   *
+   * @param into  Grid receiving the shapes.
+   * @param parts The trees, in order of precedence.
+   */
+  public static TreeBlocks merge(ShapeGrid into, List<Part> parts) {
+    Map<BlockRole, String> picks = new EnumMap<>(BlockRole.class);
+    Map<Long, Integer> owners = new HashMap<>();
+    List<TreeBlocks> trees = new ArrayList<>(parts.size());
+    int[] offsets = new int[parts.size() * 3];
+    for (int i = 0; i < parts.size(); i++) {
+      Part part = parts.get(i);
+      part.blocks().picks().forEach(picks::putIfAbsent);
+      trees.add(part.blocks());
+      offsets[3 * i] = part.dx();
+      offsets[3 * i + 1] = part.dy();
+      offsets[3 * i + 2] = part.dz();
+      Integer owner = i;
+      part.shapes().forEachSorted((x, y, z, shape) -> {
+        int sx = x + part.dx();
+        int sy = y + part.dy();
+        int sz = z + part.dz();
+        if (into.get(sx, sy, sz) == null) {
+          into.put(sx, sy, sz, shape);
+          owners.put(ShapeGrid.key(sx, sy, sz), owner);
+        }
+      });
+    }
+    return new TreeBlocks(picks, null, new Merged(List.copyOf(trees), offsets, owners));
   }
 
   /**
@@ -225,6 +272,9 @@ public record TreeBlocks(Map<BlockRole, String> picks, Placement placement) {
    */
   public String blockAt(BlockRole role, int x, int y, int z) {
     String pick = picks.get(role);
+    if (merged != null) {
+      return merged.blockAt(role, x, y, z, pick);
+    }
     if (pick == null || placement == null) {
       return pick;
     }
@@ -319,5 +369,63 @@ public record TreeBlocks(Map<BlockRole, String> picks, Placement placement) {
    */
   public record Placement(long seed, Map<BlockRole, BlockRule> rules, int minY, int maxY, Map<Long, Integer> levels,
                           List<String> levelNames) {
+  }
+
+  /**
+   * One tree for {@link #merge}: its shapes and blocks, and how far to move it.
+   *
+   * @param shapes The tree's shapes.
+   * @param blocks The tree's blocks.
+   * @param dx     Offset along x.
+   * @param dy     Offset along y.
+   * @param dz     Offset along z.
+   */
+  public record Part(ShapeGrid shapes, TreeBlocks blocks, int dx, int dy, int dz) {
+  }
+
+  /**
+   * Which of several merged trees owns each voxel, so each voxel resolves as its own tree would.
+   *
+   * @param trees   Each tree's blocks.
+   * @param offsets Each tree's x, y and z offset, three per tree.
+   * @param owners  Index of the owning tree by voxel key.
+   */
+  public record Merged(List<TreeBlocks> trees, int[] offsets, Map<Long, Integer> owners) {
+    /**
+     * Index of the tree that owns a voxel, or -1 when none does.
+     *
+     * @param x Block x.
+     * @param y Block y.
+     * @param z Block z.
+     */
+    public int owner(int x, int y, int z) {
+      Integer owner = owners.get(ShapeGrid.key(x, y, z));
+      return owner == null ? -1 : owner;
+    }
+
+    /**
+     * The block for a role at a merged position, as the owning tree places it there. A role that tree does not use
+     * falls back to its log for junctions and cut ends, as a single tree would; a voxel no tree owns uses the pick.
+     *
+     * @param role Block type.
+     * @param x    Block x.
+     * @param y    Block y.
+     * @param z    Block z.
+     * @param pick The merged pick for the role.
+     */
+    String blockAt(BlockRole role, int x, int y, int z, String pick) {
+      Integer owner = owners.get(ShapeGrid.key(x, y, z));
+      if (owner == null) {
+        return pick;
+      }
+      TreeBlocks tree = trees.get(owner);
+      int lx = x - offsets[3 * owner];
+      int ly = y - offsets[3 * owner + 1];
+      int lz = z - offsets[3 * owner + 2];
+      if (!tree.has(role) && (role == BlockRole.JUNCTION || role == BlockRole.CUT_END)) {
+        return tree.blockAt(BlockRole.LOG, lx, ly, lz);
+      }
+      return tree.blockAt(role, lx, ly, lz);
+    }
   }
 }

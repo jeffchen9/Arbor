@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.skeleton;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 /**
  * One point on a branch's center line.
@@ -26,5 +26,5 @@ import com.jeffch.arbor.math.Vec3;
  * @param position World position, in blocks.
  * @param radius   Branch radius at this point, in blocks.
  */
-public record Node(Vec3 position, double radius) {
+public record Node(Vector3d position, double radius) {
 }

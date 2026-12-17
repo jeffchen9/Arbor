@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.shape;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.skeleton.Branch;
 import com.jeffch.arbor.skeleton.Node;
 import com.jeffch.arbor.skeleton.Skeleton;
@@ -46,7 +46,7 @@ public final class DetachedBlocks {
       }
       // Only the lowest placed block counts: a higher piece may be cut off from the base.
       for (Node node : branch.nodes()) {
-        Vec3 p = node.position();
+        Vector3d p = node.position();
         int[] block = {(int) Math.floor(p.x()), (int) Math.floor(p.y()), (int) Math.floor(p.z())};
         if (grid.get(block[0], block[1], block[2]) != null) {
           trunkBlocks.add(block);

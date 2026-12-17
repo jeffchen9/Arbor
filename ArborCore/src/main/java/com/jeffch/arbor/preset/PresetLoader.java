@@ -23,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -101,12 +101,15 @@ public final class PresetLoader {
   }
 
   /**
-   * Reads, parses and validates a preset file.
+   * Reads, parses and validates a preset file. Unknown settings are ignored, and named on standard error.
    *
    * @param file Preset file to read.
    */
   public static SpeciesPreset load(Path file) {
-    return parse(file, parseText(file, readText(file)), null);
+    List<String> unknown = new ArrayList<>();
+    SpeciesPreset preset = parse(file, parseText(file, readText(file)), null, unknown);
+    unknown.forEach(setting -> System.err.println(file + ": " + setting + ": unknown setting, ignored"));
+    return preset;
   }
 
   /**
@@ -117,8 +120,20 @@ public final class PresetLoader {
    * @param schema Receives a description of every setting read, for the editor, or null when not needed.
    */
   public static SpeciesPreset parse(Path file, ObjectNode root, List<SettingField> schema) {
+    return parse(file, root, schema, new ArrayList<>());
+  }
+
+  /**
+   * Like {@link #parse(Path, ObjectNode, List)}, also listing the settings it ignored because it does not know them.
+   *
+   * @param file    File the JSON came from, named in errors.
+   * @param root    Parsed JSON.
+   * @param schema  Receives a description of every setting read, for the editor, or null when not needed.
+   * @param unknown Receives the path of every setting that was never read.
+   */
+  public static SpeciesPreset parse(Path file, ObjectNode root, List<SettingField> schema, List<String> unknown) {
     try {
-      return species(new Reader(file, root, "", schema));
+      return species(new Reader(file, root, "", schema, unknown));
     } catch (JacksonException e) {
       // Jackson 3 throws on reading an object or array as text or a number; a check missed here stays a preset error.
       throw new PresetException(file + ": $: a setting has the wrong kind of value: " + e.getOriginalMessage(), e);
@@ -212,7 +227,7 @@ public final class PresetLoader {
   }
 
   /**
-   * Reads every section of a preset, then rejects any key that was never read.
+   * Reads every section of a preset, then lists any key that was never read.
    *
    * @param json The preset's top level.
    */
@@ -323,7 +338,7 @@ public final class PresetLoader {
             json.param("roll", Param.of(0)),
             json.number("trunkSpread", 0, 0, 64),
             json.number("sizeVariance", 0, 0, 0.9),
-            new GroundPlane(json.vector("groundNormal", Vec3.UP)),
+            new GroundPlane(json.vector("groundNormal", Vector3d.UP)),
             json.number("slopeRecovery", 0.3, 0, 1));
     // The trunk sink setting was removed; designs saved with it still load.
     json.take("sink");
@@ -375,8 +390,8 @@ public final class PresetLoader {
         throw item.error("name", "duplicate force name");
       }
       ForceSettings.Type type = item.requiredChoice("type", FORCE_TYPES);
-      Vec3 vector = type == ForceSettings.Type.ATTRACTOR ? Vec3.ZERO : item.requiredVector("vector");
-      Vec3 position = type == ForceSettings.Type.ATTRACTOR ? item.requiredVector("position") : Vec3.ZERO;
+      Vector3d vector = type == ForceSettings.Type.ATTRACTOR ? Vector3d.ZERO : item.requiredVector("vector");
+      Vector3d position = type == ForceSettings.Type.ATTRACTOR ? item.requiredVector("position") : Vector3d.ZERO;
       double strength = item.number("strength", 1, -INF, INF);
       double falloff = item.number("falloff", 0, 0, INF);
       forces.add(new ForceSettings(name, type, vector, position, strength, falloff, wind(item, type)));
@@ -920,7 +935,7 @@ public final class PresetLoader {
   }
 
   /**
-   * Reads one JSON object, tracking used keys so unknown keys can be rejected.
+   * Reads one JSON object, tracking used keys so unknown keys can be listed.
    */
   private static final class Reader {
     private final Path file;
@@ -928,18 +943,21 @@ public final class PresetLoader {
     private final String path;
     private final Set<String> used = new HashSet<>();
     private final List<SettingField> schema;
+    private final List<String> unknown;
 
     /**
-     * @param file   File the JSON came from, named in errors.
-     * @param node   This object's JSON.
-     * @param path   Setting path of this object, such as {@code levels[0].radius}; empty at the top.
-     * @param schema Receives a description of every setting read, for the editor, or null when not needed.
+     * @param file    File the JSON came from, named in errors.
+     * @param node    This object's JSON.
+     * @param path    Setting path of this object, such as {@code levels[0].radius}; empty at the top.
+     * @param schema  Receives a description of every setting read, for the editor, or null when not needed.
+     * @param unknown Receives the path of every setting that was never read.
      */
-    Reader(Path file, JsonNode node, String path, List<SettingField> schema) {
+    Reader(Path file, JsonNode node, String path, List<SettingField> schema, List<String> unknown) {
       this.file = file;
       this.node = node;
       this.path = path;
       this.schema = schema;
+      this.unknown = unknown;
     }
 
     /**
@@ -996,12 +1014,12 @@ public final class PresetLoader {
     Reader child(String key) {
       JsonNode value = take(key);
       if (value == null) {
-        return new Reader(file, JsonNodeFactory.instance.objectNode(), keyPath(key), schema);
+        return new Reader(file, JsonNodeFactory.instance.objectNode(), keyPath(key), schema, unknown);
       }
       if (!value.isObject()) {
         throw error(key, "expected an object");
       }
-      return new Reader(file, value, keyPath(key), schema);
+      return new Reader(file, value, keyPath(key), schema, unknown);
     }
 
     /**
@@ -1023,7 +1041,7 @@ public final class PresetLoader {
         if (!value.get(i).isObject()) {
           throw new PresetException(file + ": " + itemPath + ": expected an object");
         }
-        items.add(new Reader(file, value.get(i), itemPath, schema));
+        items.add(new Reader(file, value.get(i), itemPath, schema, unknown));
       }
       return items;
     }
@@ -1245,7 +1263,7 @@ public final class PresetLoader {
      *
      * @param key Key in this object.
      */
-    Vec3 requiredVector(String key) {
+    Vector3d requiredVector(String key) {
       note(SettingField.Kind.VECTOR, key, null, -INF, INF, List.of());
       JsonNode value = take(key);
       if (value == null) {
@@ -1260,7 +1278,7 @@ public final class PresetLoader {
      * @param key      Key in this object.
      * @param fallback Value when the key is missing.
      */
-    Vec3 vector(String key, Vec3 fallback) {
+    Vector3d vector(String key, Vector3d fallback) {
       note(SettingField.Kind.VECTOR, key, fallback, -INF, INF, List.of());
       JsonNode value = take(key);
       return value == null ? fallback : parseVector(key, value);
@@ -1272,11 +1290,11 @@ public final class PresetLoader {
      * @param key   Key in this object, named in errors.
      * @param value Value to read.
      */
-    private Vec3 parseVector(String key, JsonNode value) {
+    private Vector3d parseVector(String key, JsonNode value) {
       if (!value.isArray() || value.size() != 3) {
         throw error(key, "expected [x, y, z]");
       }
-      return new Vec3(finiteNumber(key, value.get(0)), finiteNumber(key, value.get(1)),
+      return new Vector3d(finiteNumber(key, value.get(0)), finiteNumber(key, value.get(1)),
               finiteNumber(key, value.get(2)));
     }
 
@@ -1340,7 +1358,7 @@ public final class PresetLoader {
       if (!value.isObject()) {
         throw error(key, "expected a number or parameter object");
       }
-      Reader object = new Reader(file, value, keyPath(key), null);
+      Reader object = new Reader(file, value, keyPath(key), null, unknown);
       Param param = new Param(
               object.number("base", fallback.base(), -INF, INF),
               object.number("treeVariance", 0, 0, INF),
@@ -1392,17 +1410,16 @@ public final class PresetLoader {
     }
 
     /**
-     * Rejects any key in a rule object that the rule does not use.
+     * Lists any key in a rule object that the rule does not use.
      *
-     * @param key     Key in this object, named in errors.
+     * @param key     Where the rule object is, within this object.
      * @param value   Rule object to check.
      * @param allowed Keys the rule uses.
      */
     private void onlyFields(String key, JsonNode value, Set<String> allowed) {
-      for (Iterator<String> names = value.propertyNames().iterator(); names.hasNext(); ) {
-        String name = names.next();
+      for (String name : value.propertyNames()) {
         if (!allowed.contains(name)) {
-          throw error(key, "unknown rule setting '" + name + "'");
+          unknown.add(keyPath(key) + "." + name);
         }
       }
     }
@@ -1448,7 +1465,7 @@ public final class PresetLoader {
         if (!item.path("block").isString()) {
           throw error(key, "each band needs a block");
         }
-        onlyFields(key, item, Set.of("below", "block"));
+        onlyFields(key + ".bands[" + i + "]", item, Set.of("below", "block"));
         String block = blockName(key, item.get("block").stringValue(), false);
         boolean last = i == items.size() - 1;
         if (last) {
@@ -1553,12 +1570,12 @@ public final class PresetLoader {
     }
 
     /**
-     * Rejects any key in this object that was never read, which catches typos in preset files.
+     * Lists any key in this object that was never read, which is how typos in preset files are noticed.
      */
     void finish() {
       for (String name : fieldNames()) {
         if (!used.contains(name)) {
-          throw error(name, "unknown setting");
+          unknown.add(keyPath(name));
         }
       }
     }

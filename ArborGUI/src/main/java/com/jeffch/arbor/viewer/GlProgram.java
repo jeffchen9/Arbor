@@ -142,6 +142,17 @@ public final class GlProgram implements AutoCloseable {
   }
 
   /**
+   * Sets a two-component vector uniform.
+   *
+   * @param name Uniform name.
+   * @param x    First component.
+   * @param y    Second component.
+   */
+  public void setVec2(String name, float x, float y) {
+    glUniform2f(glGetUniformLocation(id, name), x, y);
+  }
+
+  /**
    * Sets a three-component vector uniform.
    *
    * @param name Uniform name.

@@ -23,7 +23,9 @@ import com.jeffch.arbor.foliage.DensityGenerator;
 import com.jeffch.arbor.preset.DecoratorSettings;
 import com.jeffch.arbor.preset.LevelPreset;
 import com.jeffch.arbor.preset.SimpleAdjuster;
+import com.jeffch.arbor.preset.Environment;
 import com.jeffch.arbor.preset.SpeciesPreset;
+import com.jeffch.arbor.preset.Surroundings;
 import com.jeffch.arbor.shape.*;
 import com.jeffch.arbor.skeleton.GenerationBudget;
 import com.jeffch.arbor.skeleton.Skeleton;
@@ -49,12 +51,34 @@ public final class TreeGenerator {
    * @param seed    Tree seed.
    */
   public static GeneratedTree generate(SpeciesPreset species, long seed) {
+    return generate(species, seed, Environment.NONE);
+  }
+
+  /**
+   * Generates one tree in an environment: the same steps as {@link #generate(SpeciesPreset, long)}, on the preset as that
+   * environment bends it. A tree in a forest ({@link Environment#around()} set) grows its branches away from its
+   * neighbours' crowns and stops them short of them, loses shaded twigs before its leaves grow, and its leaves thin
+   * out in shade.
+   *
+   * @param species     Preset to generate.
+   * @param seed        Tree seed.
+   * @param environment Wind, sun and ground around the tree.
+   */
+  public static GeneratedTree generate(SpeciesPreset species, long seed, Environment environment) {
+    species = environment.applyTo(species);
     long start = System.nanoTime();
     SpeciesPreset preset = effective(species, seed);
     boolean survival = preset.shapes().survival();
     GenerationBudget budget = new GenerationBudget();
-    Skeleton skeleton = SkeletonGenerator.generate(preset, seed, budget);
+    Surroundings around = environment.around();
+    Skeleton skeleton = SkeletonGenerator.generate(preset, seed, budget, around);
+    if (around != null) {
+      skeleton = Crowding.dieBack(skeleton, around);
+    }
     DensityField density = DensityGenerator.generate(skeleton, preset, seed, budget);
+    if (around != null) {
+      density = Crowding.thin(density, skeleton, around);
+    }
     TreeBlocks blocks = TreeBlocks.pick(preset.blocks(), seed);
     ShapeAvailability availability = survival ? ShapeAvailability.survival() : ShapeAvailability.of(blocks);
     ShapeGrid shapes = new ShapeGrid();
@@ -88,6 +112,18 @@ public final class TreeGenerator {
     return new GeneratedTree(seed, skeleton, shapes, density, System.nanoTime() - start, blocks, plants.counts(shapes),
             preset.tree().ground());
   }
+  /**
+   * Only the trunks of the tree {@link #generate(SpeciesPreset, long, Environment)} would grow, exactly as it grows
+   * them, without the branches, leaves or blocks.
+   *
+   * @param species     Preset to generate.
+   * @param seed        Tree seed.
+   * @param environment Wind, sun and ground around the tree; its surroundings do not touch trunks.
+   */
+  public static Skeleton trunks(SpeciesPreset species, long seed, Environment environment) {
+    return SkeletonGenerator.trunks(effective(environment.applyTo(species), seed), seed);
+  }
+
   /**
    * The preset exactly as one seed's tree is grown from it: Simple sliders, this seed's size variety, and Survival's own
    * settings when the tree is in survival mode.

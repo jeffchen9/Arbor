@@ -19,34 +19,51 @@
 package com.jeffch.arbor.viewer;
 
 import com.jeffch.arbor.export.BatchExporter;
+import com.jeffch.arbor.export.ExportFormat;
 import com.jeffch.arbor.export.SchematicWriter;
+import com.jeffch.arbor.preset.Environment;
 import com.jeffch.arbor.preset.PresetDocument;
-import com.jeffch.arbor.preset.SpeciesPreset;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 
 /**
- * Batch .schem export from the editor. It uses the current settings, including unsaved edits, and random seeds.
+ * Batch export from the editor, as .schem, .litematic or .nbt files. It uses the current settings, including unsaved
+ * edits, and random seeds. Trees always grow on flat ground; the Environment Preview's wind and sun can be baked in, its
+ * slope never is.
  */
 final class ExportControls extends JPanel implements AutoCloseable {
   private static final int MAX_COUNT = 100_000;
   private static final int PROGRESS_MILLIS = 150;
+  static final String ROOT_DEPTH_TIP = "Blocks of trunk added below the paste point so the tree can sink into uneven "
+          + "ground";
 
   private final PresetDocument document;
   private final JSpinner count = new JSpinner(new SpinnerNumberModel(10, 1, MAX_COUNT, 5));
+  private final JSpinner rootDepth = new JSpinner(new SpinnerNumberModel(0, 0, BatchExporter.MAX_ROOT_DEPTH, 1));
   private final JTextField folder = new JTextField();
   private final JTextField name = new JTextField();
+  private final JComboBox<ExportFormat> format = new JComboBox<>(ExportFormat.values());
+  private final JCheckBox useEnvironment = new JCheckBox("Use the Environment Preview's wind and sun", true);
+  private final JTextArea environmentNote = UiParts.textBlock(UiParts.MUTED);
+  private final JTextArea formatNote = UiParts.textBlock(UiParts.WARNING);
   private final JButton browse = new JButton("Browse...");
   private final JButton export = new JButton("Export");
   private final JButton cancel = new JButton("Cancel");
   private final JProgressBar progress = new JProgressBar();
   private final JTextArea result = UiParts.textBlock(null);
   private final Timer timer = new Timer(PROGRESS_MILLIS, event -> refresh());
+  private Supplier<Environment> environment = () -> Environment.NONE;
   private boolean filling;
   private boolean customFolder;
   private boolean customName;
@@ -57,8 +74,21 @@ final class ExportControls extends JPanel implements AutoCloseable {
   private Thread thread;
 
   /**
-   * Builds the folder, file name and count fields with the export and cancel buttons. The folder and name follow the
-   * preset until the user types in them.
+   * One export run on the background thread.
+   */
+  private interface Job {
+    /**
+     * Writes the files and returns how many trees were written.
+     *
+     * @param progress  Receives the number of trees finished so far.
+     * @param cancelled Checked before each tree.
+     */
+    int run(IntConsumer progress, BooleanSupplier cancelled) throws IOException;
+  }
+
+  /**
+   * Builds the folder, file name, count, format and root depth fields with the export and cancel buttons. The
+   * folder and name follow the preset until the user types in them.
    *
    * @param document Preset being edited.
    */
@@ -73,25 +103,41 @@ final class ExportControls extends JPanel implements AutoCloseable {
     addRow(target, 0, "Folder", folderRow);
     addRow(target, 1, "File name", name);
     addRow(target, 2, "Number of trees", count);
+    addRow(target, 3, "Format", format);
+    JLabel depthLabel = addRow(target, 4, "Root depth", rootDepth);
+    depthLabel.setToolTipText(ROOT_DEPTH_TIP);
+    rootDepth.setToolTipText(ROOT_DEPTH_TIP);
     target.setMaximumSize(new Dimension(Integer.MAX_VALUE, target.getPreferredSize().height));
-    JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
-    controls.add(export);
-    controls.add(Box.createHorizontalStrut(4));
-    controls.add(cancel);
-    controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, controls.getPreferredSize().height));
-    for (JComponent part : new JComponent[]{target, controls, progress, result}) {
+    JPanel controls = buttons(export, cancel);
+    for (JComponent part : new JComponent[]{target, useEnvironment, held(environmentNote), held(formatNote), controls,
+            progress, result}) {
       part.setAlignmentX(Component.LEFT_ALIGNMENT);
       add(part);
     }
     add(Box.createVerticalGlue());
     progress.setStringPainted(true);
     progress.setMaximumSize(new Dimension(Integer.MAX_VALUE, progress.getPreferredSize().height));
-    result.setFocusable(false);
+    for (JTextArea text : new JTextArea[]{result, formatNote, environmentNote}) {
+      text.setFocusable(false);
+    }
+    formatNote.setText(ExportFormat.NBT_LIMIT);
+    format.addActionListener(event -> refresh());
+    useEnvironment.addActionListener(event -> refresh());
     onTyped(folder, () -> customFolder = true);
     onTyped(name, () -> customName = true);
     browse.addActionListener(event -> chooseFolder());
-    export.addActionListener(event -> start(document.preset(), (Integer) count.getValue()));
+    export.addActionListener(event -> startExport());
     cancel.addActionListener(event -> cancelled = true);
+    refresh();
+  }
+
+  /**
+   * Bakes this environment's wind and sun into exported trees while the box is ticked. Its ground is never used.
+   *
+   * @param environment The Environment tab's current environment.
+   */
+  void useEnvironment(Supplier<Environment> environment) {
+    this.environment = environment;
     refresh();
   }
 
@@ -102,18 +148,54 @@ final class ExportControls extends JPanel implements AutoCloseable {
    * @param row   Grid row.
    * @param label Label text.
    * @param field Field to add.
+   * @return The label.
    */
-  private static void addRow(JPanel panel, int row, String label, JComponent field) {
+  private static JLabel addRow(JPanel panel, int row, String label, JComponent field) {
     GridBagConstraints constraints = new GridBagConstraints();
     constraints.gridy = row;
     constraints.insets = new Insets(2, 0, 2, 6);
     constraints.anchor = GridBagConstraints.WEST;
-    panel.add(new JLabel(label), constraints);
+    JLabel shown = new JLabel(label);
+    panel.add(shown, constraints);
     constraints.gridx = 1;
     constraints.weightx = 1;
     constraints.fill = GridBagConstraints.HORIZONTAL;
     constraints.insets = new Insets(2, 0, 2, 0);
     panel.add(field, constraints);
+    return shown;
+  }
+
+  /**
+   * Buttons in a row, held to their height.
+   *
+   * @param buttons Buttons, left to right.
+   */
+  private static JPanel buttons(JButton... buttons) {
+    JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+    for (JButton button : buttons) {
+      if (row.getComponentCount() > 0) {
+        row.add(Box.createHorizontalStrut(4));
+      }
+      row.add(button);
+    }
+    row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+    return row;
+  }
+
+  /**
+   * Wrapping text held to the height it needs, so it does not take the pane's spare height and push the buttons down.
+   *
+   * @param text Text to hold.
+   */
+  private static JPanel held(JTextArea text) {
+    JPanel holder = new JPanel(new BorderLayout()) {
+      @Override
+      public Dimension getMaximumSize() {
+        return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+      }
+    };
+    holder.add(text);
+    return holder;
   }
 
   /**
@@ -180,7 +262,37 @@ final class ExportControls extends JPanel implements AutoCloseable {
   }
 
   /**
-   * Updates the buttons, target and progress. The target follows the preset until the user edits it.
+   * The wind and sun exported trees grow in: the Environment tab's while the box is ticked, otherwise the design's
+   * own. The ground is always left out, since exported trees grow on flat ground.
+   */
+  Environment exportEnvironment() {
+    if (!useEnvironment.isSelected()) {
+      return Environment.NONE;
+    }
+    Environment shown = environment.get();
+    return new Environment(shown.wind(), shown.sunPull(), null);
+  }
+
+  /**
+   * What wind and sun will be baked into the files, or empty when neither is changed.
+   *
+   * @param baked As from {@link #exportEnvironment()}.
+   */
+  static String summary(Environment baked) {
+    Environment.Wind wind = baked.wind();
+    List<String> parts = new ArrayList<>();
+    if (wind != null) {
+      parts.add(String.format("Wind %.3f toward %.0f° (%s), gust %.2f", wind.strength(), wind.degrees(),
+              EnvironmentPanel.heading(wind.degrees()), wind.gust()));
+    }
+    if (baked.sunPull() != 1) {
+      parts.add(String.format("sun %.2f", baked.sunPull()));
+    }
+    return String.join(", ", parts);
+  }
+
+  /**
+   * Updates the buttons, target, summary and progress. The target follows the preset until the user edits it.
    */
   void refresh() {
     boolean running = thread != null && thread.isAlive();
@@ -192,12 +304,16 @@ final class ExportControls extends JPanel implements AutoCloseable {
       setIfChanged(name, BatchExporter.defaultName(document.preset()));
     }
     filling = false;
-    String problem = targetProblem();
-    export.setEnabled(!running && document.error() == null && problem == null);
-    count.setEnabled(!running);
-    folder.setEnabled(!running);
-    name.setEnabled(!running);
-    browse.setEnabled(!running);
+    String folderProblem = folderProblem();
+    String problem = BatchExporter.safeFileName(name.getText()).isEmpty() ? "Enter a file name." : folderProblem;
+    boolean valid = !running && document.error() == null;
+    export.setEnabled(valid && problem == null);
+    for (JComponent field : new JComponent[]{count, folder, name, browse, format, rootDepth, useEnvironment}) {
+      field.setEnabled(!running);
+    }
+    environmentNote.setText(summary(exportEnvironment()));
+    environmentNote.setVisible(!environmentNote.getText().isEmpty());
+    formatNote.setVisible(format.getSelectedItem() == ExportFormat.NBT);
     cancel.setEnabled(running);
     progress.setVisible(running);
     progress.setMaximum(Math.max(1, total));
@@ -210,12 +326,9 @@ final class ExportControls extends JPanel implements AutoCloseable {
   }
 
   /**
-   * Why the typed folder or name cannot be used, or null when both can.
+   * Why the typed folder cannot be used, or null when it can.
    */
-  private String targetProblem() {
-    if (BatchExporter.safeFileName(name.getText()).isEmpty()) {
-      return "Enter a file name.";
-    }
+  private String folderProblem() {
     if (folder.getText().isBlank()) {
       return "Choose a folder.";
     }
@@ -228,23 +341,39 @@ final class ExportControls extends JPanel implements AutoCloseable {
   }
 
   /**
-   * Starts an export on a background thread, showing progress as trees finish.
-   *
-   * @param preset Preset to export.
-   * @param trees  Number of trees.
+   * Exports the number of trees asked for, under the typed name.
    */
-  private void start(SpeciesPreset preset, int trees) {
+  private void startExport() {
+    var preset = document.preset();
+    int trees = (Integer) count.getValue();
     Path target = Path.of(folder.getText().trim());
     String fileName = name.getText();
+    ExportFormat chosen = (ExportFormat) format.getSelectedItem();
+    Environment baked = exportEnvironment();
+    int depth = (Integer) rootDepth.getValue();
+    start(trees, target, "", (done, stop) -> BatchExporter.export(preset, trees, target, fileName,
+            SchematicWriter.DEFAULT_DATA_VERSION, chosen, baked, depth, done, stop));
+  }
+
+  /**
+   * Starts an export on a background thread, showing progress as trees finish. Everything the job uses is read before
+   * it starts, so the thread never touches the editor.
+   *
+   * @param trees  Number of trees the job writes.
+   * @param target Folder it writes into.
+   * @param extra  Added after the tree count in the result, such as " and a manifest".
+   * @param job    The export.
+   */
+  private void start(int trees, Path target, String extra, Job job) {
     cancelled = false;
     finished = 0;
     total = trees;
     message = "";
     thread = new Thread(() -> {
       try {
-        int written = BatchExporter.export(preset, trees, target, fileName,
-                SchematicWriter.DEFAULT_DATA_VERSION, done -> finished = Math.max(finished, done), () -> cancelled);
-        message = (cancelled ? "Cancelled after " : "Wrote ") + written + " trees to " + target.toAbsolutePath();
+        int written = job.run(done -> finished = Math.max(finished, done), () -> cancelled);
+        message = (cancelled ? "Cancelled after " + written + " trees" : "Wrote " + written + " trees" + extra)
+                + " to " + target.toAbsolutePath();
       } catch (Exception | OutOfMemoryError e) {
         message = "Export failed: " + e.getMessage();
       }

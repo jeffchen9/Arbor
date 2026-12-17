@@ -14,8 +14,10 @@ shows;
 4) call render, which shows front, side, three-quarter and top views, and compare the view that matches the photo's
 angle (and the others for depth); use render_closeup to look at one part, such as the trunk base or the crown's edge,
 up close;
-5) refine with describe_settings, which explains every setting and its unit, and edit_design, changing a few settings
-per round, and render again until they match; use compare to try several values of one setting at once, undo to take
+5) refine with describe_settings, which explains each setting and its unit (ask it for one section or search a word
+rather than listing everything), and edit_design, changing a few settings per round; its reply says whether the tree
+changed, so render only when it did, and render again until they match; use compare to try several values of one
+setting at once, undo to take
 back an edit that made things worse, and list_blocks to check block names; choose blocks by their real colors from
 block_colors, never by their names; a suggestion for plant layers in the foliage: short_grass or tall_grass often
 suits deciduous (broadleaf) trees and fern or large_fern coniferous ones, but follow the photo or the user when they
@@ -44,6 +46,58 @@ Draw only the branch skeleton, as thin lines colored by branch level, with no bl
 structure that foliage hides: how many branches, where they start, their angles and how they bend. A key under the
 image names each level's color, with its branch count where the image shows one tree. Defaults to false.
 
+== leaf_view
+Draw the leaves as a soft density cloud, to see which leaves grow on which branch level: "isolate" shows only the
+leaves on the leaf_levels, "dim" tints those and fades the rest, "colors" tints every leaf set with the color of the
+branch level it grows on (the wireframe key's colors). With wireframe the cloud is drawn over the branch lines and the
+leaf_levels' branches are outlined in white; without it, the cloud takes the place of the leaf and plant blocks among
+the wood blocks. Leave out for the normal image.
+
+== leaf_levels
+Branch level names, comma separated as in the design's "levels" (for example "twig" or "bough,branch"), whose leaves
+leaf_view brings out. Needed for isolate and dim; colors needs none. Only with leaf_view.
+
+== leaf_threshold
+Leaf density below which the cloud shows nothing, from 0 to 0.95. Lower gives a denser, fuller cloud that reaches the
+sparse edges of the foliage; higher gives a thinner cloud showing only the densest parts. Only with leaf_view. Defaults
+to 0.05.
+
+== leaf_opacity
+How opaque the leaf cloud is, from 0.05 to 6. Higher gives a denser, more solid cloud; lower a fainter one that lets
+the branches show through. Only with leaf_view. Defaults to 1.2.
+
+# Environment: wind, sun and slope around the tree in the picture only. They never change the design file, which
+# describes the species on a calm day in open, flat ground. The text numbers in the replies stay calm and flat.
+
+== wind_strength
+Wind over the tree in the picture, as bend per block grown, from 0 to 0.3; the built-in species' own winds are about
+0.04. It takes the place of the design's own wind forces, keeping their flexibility, or adds a wind when the design has
+none. Use it to see how the species looks on a windy site, not to match a photo's lean: put that in the design as a
+force. The numbers in the reply are for the tree as designed, without it. Defaults to 0, which keeps the design's own
+wind.
+
+== wind_direction
+The way wind_strength blows, in degrees seen from above, from 0 to 360: 0 toward +x, 90 toward +z, 180 toward -x, 270
+toward -z. No effect without wind_strength. Defaults to 0.
+
+== gust
+How much gusts raise and lower wind_strength through the tree, from 0 (steady) to 1. No effect without wind_strength.
+Defaults to 0.3.
+
+== sun_pull
+Multiplies the pull of the design's force named "sun" in the picture, from 0 (no sun pull) to 3; a design without a sun
+force is unchanged. The numbers in the reply are for the tree as designed, without it. Defaults to 1, which keeps it
+as designed.
+
+== slope_degrees
+Ground slope in the picture, in degrees from flat, from 0 to 80. The tree grows on that slope as it would in the world;
+the ground itself is not drawn in these images. The numbers in the reply are for the tree as designed, without it.
+Defaults to 0, which keeps the design's own ground.
+
+== slope_direction
+The way the slope faces, which is downhill, in degrees seen from above, from 0 to 360: 0 faces +x, so the ground falls
+toward +x and rises toward -x; 90 faces +z. No effect without slope_degrees. Defaults to 0.
+
 # Tools, in the order the server lists them
 
 == bundled_presets
@@ -59,9 +113,19 @@ Refuses to overwrite an existing file.
 Leave out to start from scratch. Otherwise a name from bundled_presets to copy.
 
 == describe_settings
-Lists every setting of a tree design: path, readable name, unit, kind, allowed range or options, current value, and
-what it does in plain words. Change the simple.* settings first (overall height, crown width, trunk thickness, branch
-density, branch angle, droop, twist, leaf fullness); use the finer level settings only when those cannot get closer.
+Lists settings of a tree design: path, readable name, unit, kind, allowed range or options, current value, and what it
+does in plain words. With only a file it lists the simple.* and tree-wide settings and names the other sections, with
+their sizes; ask for one with section, or find settings by a word with search. Change the simple.* settings first
+(overall height, crown width, trunk thickness, branch density, branch angle, droop, twist, leaf fullness); use the
+finer level settings only when those cannot get closer.
+
+== describe_settings.section
+Only the settings under this path, such as levels[2], leaves[0], plantLayers[1], simple or shapeControl; levels,
+leaves or plantLayers for all of one sort; or all for every setting, which is very long. Leave out for the short list.
+
+== describe_settings.search
+Only settings whose path, name or meaning contains this text, ignoring case, such as droop, length or radius. Looks
+through every setting, or through section when that is given too.
 
 == read_design
 Returns a tree design's full JSON. Give a built-in species name (such as oak) instead of a file to see a complete
@@ -74,8 +138,9 @@ bundled_presets.
 == set_setting
 Sets one setting, or a whole section, and saves the file. To build a tree from scratch, set the whole "levels" array
 (the trunk first, then each order of branches), then "leaves" and "blocks", written like the built-in species.
-Rejects invalid values and leaves the file unchanged. When refining, change only a few settings between renders, so
-you can tell what each one did.
+Rejects invalid values and leaves the file unchanged. The reply says how many blocks changed on the seed (default 1)
+and how the size and crown moved; when no blocks changed, do not render it, try another setting. When refining, change
+only a few settings between renders, so you can tell what each one did.
 
 == set_setting.path
 Setting path from describe_settings, for example simple.height or levels[1].angle.down, or a whole section such as
@@ -89,7 +154,8 @@ whole section.
 Makes several edits in one call and saves once: set or reset settings, and add or remove levels, forces, leaves, plant
 layers and decorators. Changes run in order, so a change can edit a part an earlier one added. Each change must leave
 the design valid; if one fails, the error names it and nothing is saved. The reply names every part it added and its
-path, such as forces[1].
+path, such as forces[1], and says how many blocks the changes together altered on the seed (default 1) and how the
+size and crown moved; when none changed, they did nothing on that seed.
 
 == edit_design.changes
 The changes, in order. Each is one of:
@@ -117,10 +183,16 @@ change worked.
 == render
 Builds the tree and returns one image with four labelled views: front, side, three-quarter and top, all at the same
 scale. Compare the view that matches the reference photo's angle, and use the others to check depth and crown spread.
-Takes a few seconds.
+Use leaf_view to see where each branch level's leaves sit. Takes a few seconds.
+
+== render.view
+Draw only this view, which costs fewer image tokens than all four. Leave out for all four.
 
 == render.reply
 Front, side, three-quarter and top views.
+
+== render.one
+%s view.
 
 == render_closeup
 Renders one part of the tree up close, so details render's small views cannot show become visible: the trunk's base
@@ -167,6 +239,10 @@ for a leaf density.
 == compare.path
 Setting path from describe_settings, such as leaves[0].strength.
 
+== compare.numbers_only
+Leave out the image and give only each value's numbers, which costs far fewer tokens and is faster. Use it when size,
+crown or block counts answer the question. Defaults to false.
+
 == compare.values
 2 to 9 values to try, each written as for edit_design
 
@@ -195,13 +271,55 @@ gray; dark oak is dark brown), so look up the candidates here and pick the ones 
 Text the block names must contain, such as _log, planks, _wall, fence or leaves.
 
 == export
-Writes trees from this tree design as Minecraft structure files, each with a different seed. At most 1000 per call.
+Writes trees from this tree design as Minecraft schematic or structure files, each with a different seed. At most 1000
+per call. The trees always grow on flat ground, since a file is pasted later onto whatever ground is there, so there is
+no slope here; wind and sun can be baked into the files. For a set of trees at several fixed winds with a manifest,
+use export_library.
 
 == export.count
 Number of trees, 1 to 1000.
 
 == export.folder
-Output folder. Optional; defaults to a folder named after the tree design.
+Output folder. Optional; defaults to exports/<name of the tree design>, inside the folder the server was started in.
+
+== export.format
+File format, optional: schem (Sponge schematic, the default), litematic (Litematica) or nbt (vanilla structure file). A vanilla structure block loads at most 48x48x48 blocks, so choose nbt for a larger tree only when the user asks for it.
+
+== export.wind_strength
+Wind baked into the files, as bend per block grown, from 0 to 0.3; the built-in species' own winds are about 0.04. It
+takes the place of the design's own wind forces, keeping their flexibility, or adds a wind when the design has none;
+0 is calm. Leave it out to keep the design's own wind.
+
+== export.wind_direction
+The way wind_strength blows, in degrees seen from above, from 0 to 360: 0 toward +x, 90 toward +z. Needs
+wind_strength. Defaults to 0.
+
+== export.gust
+How much gusts raise and lower wind_strength through the tree, from 0 (steady) to 1. Needs wind_strength. Defaults to
+0.3.
+
+== export.sun_pull
+Multiplies the pull of the design's force named "sun" in the files, from 0 (no sun pull) to 5. Defaults to 1, the
+design's own.
+
+== root_depth
+Blocks of trunk added below the paste point, from 0 to 8, so the tree can sink into uneven ground; the paste point
+stays at the trunk base. Defaults to 0.
+
+== export_library
+Writes a library of this tree design: the same number of trees at each of four fixed wind levels, calm, breezy (0.02),
+windy (0.04) and gale (0.08), all blowing toward +x, on flat ground with the design's own sun, plus a manifest JSON
+listing each file's wind level, seed, size and paste point. Files are named <design>_<level>_001.schem and so on. The
+reply names the manifest file.
+
+== export_library.variants
+Trees at each wind level, 1 to 1000; the library holds four times as many.
+
+== export_library.folder
+Output folder. Optional; defaults to exports/<name of the tree design>, inside the folder the server was started in.
+
+== export_library.format
+File format, optional: schem (the default), litematic or nbt, as for export.
 
 # Errors. %s is the argument's name.
 

@@ -18,15 +18,15 @@
 
 package com.jeffch.arbor.preset;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 /**
  * The sloped ground a tree stands on, passing through the center of the block at the origin.
  *
  * @param normal Direction the ground faces; any length, with a positive y.
  */
-public record GroundPlane(Vec3 normal) {
-  public static final GroundPlane FLAT = new GroundPlane(Vec3.UP);
+public record GroundPlane(Vector3d normal) {
+  public static final GroundPlane FLAT = new GroundPlane(Vector3d.UP);
   /**
    * Steepest slope a tree can stand on, in degrees.
    */
@@ -53,12 +53,12 @@ public record GroundPlane(Vec3 normal) {
    *
    * @param point Point the line passes through.
    */
-  public Vec3 alongNormalToGround(Vec3 point) {
+  public Vector3d alongNormalToGround(Vector3d point) {
     if (flat()) {
       return point;
     }
-    Vec3 unit = normal.normalized();
-    return point.sub(unit.scale(unit.dot(point.sub(new Vec3(CENTER, 0, CENTER)))));
+    Vector3d unit = normal.normalized();
+    return point.sub(unit.scale(unit.dot(point.sub(new Vector3d(CENTER, 0, CENTER)))));
   }
 
   /**

@@ -20,7 +20,7 @@ package com.jeffch.arbor.shape;
 
 import com.jeffch.arbor.foliage.DensityField;
 import com.jeffch.arbor.math.TreeRandom;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.FlareSettings;
 import com.jeffch.arbor.preset.ParamResolver;
 import com.jeffch.arbor.preset.SpeciesPreset;
@@ -136,7 +136,7 @@ public final class WoodVoxelizer {
    *
    * @param direction Direction to classify.
    */
-  private static Direction splitFacing(Vec3 direction) {
+  private static Direction splitFacing(Vector3d direction) {
     if (StrictMath.hypot(direction.x(), direction.z()) < ARM_MINIMUM) {
       return null;
     }
@@ -151,7 +151,7 @@ public final class WoodVoxelizer {
    *
    * @param direction Direction of the segment.
    */
-  private static GrainAxis axisOf(Vec3 direction) {
+  private static GrainAxis axisOf(Vector3d direction) {
     double x = Math.abs(direction.x());
     double y = Math.abs(direction.y());
     double z = Math.abs(direction.z());
@@ -270,8 +270,8 @@ public final class WoodVoxelizer {
     if (segmentClass(branch, nodes.size() - 2, arc) != ShapeClass.FULL) {
       return;
     }
-    Vec3 tip = nodes.get(nodes.size() - 1).position();
-    Vec3 direction = tip.sub(nodes.get(nodes.size() - 2).position());
+    Vector3d tip = nodes.get(nodes.size() - 1).position();
+    Vector3d direction = tip.sub(nodes.get(nodes.size() - 2).position());
     GrainAxis axis = axisOf(direction);
     int x = (int) Math.floor(tip.x());
     int y = (int) Math.floor(tip.y());
@@ -317,7 +317,7 @@ public final class WoodVoxelizer {
       if (parent == null || child.nodes().size() < 2) {
         continue;
       }
-      Vec3 start = child.nodes().get(0).position();
+      Vector3d start = child.nodes().get(0).position();
       int x = (int) Math.floor(start.x());
       int y = (int) Math.floor(start.y());
       int z = (int) Math.floor(start.z());
@@ -325,8 +325,8 @@ public final class WoodVoxelizer {
       if (!(existing instanceof Shape.Fence) && !(existing instanceof Shape.FenceGate)) {
         continue;
       }
-      Vec3 parentTangent = parent.frame(child.parentT()).tangent();
-      Vec3 childTangent = child.nodes().get(1).position().sub(start).normalized();
+      Vector3d parentTangent = parent.frame(child.parentT()).tangent();
+      Vector3d childTangent = child.nodes().get(1).position().sub(start).normalized();
       if (impliedStart(child) == 0 || !continuesVisibly(child, x, y, z)) {
         placeFineBranch(child, parentTangent, childTangent, x, y, z, !keepsTrunkWhole(parent.branch()));
         continue;
@@ -359,7 +359,7 @@ public final class WoodVoxelizer {
    * @param z             Z of the parent's block at the split.
    * @param allowGate     Whether an open gate may be used.
    */
-  private void placeFineBranch(Branch child, Vec3 parentTangent, Vec3 childTangent, int x, int y, int z, boolean allowGate) {
+  private void placeFineBranch(Branch child, Vector3d parentTangent, Vector3d childTangent, int x, int y, int z, boolean allowGate) {
     Direction side = splitFacing(childTangent);
     if (side == null || !(grid.get(x, y, z) instanceof Shape.Fence fence)) {
       return;
@@ -608,8 +608,8 @@ public final class WoodVoxelizer {
    * @param trackSurface Whether to record how far voxels lie inside the surface, for smoothing.
    */
   private void fillCone(Node a, Node b, double length, double arc, GrainAxis axis, int branchIndex, FlareField flare, boolean flatBase, boolean trackSurface) {
-    Vec3 p = a.position();
-    Vec3 q = b.position();
+    Vector3d p = a.position();
+    Vector3d q = b.position();
     double reach = Math.max(a.radius(), b.radius()) * flare.maximumScale(arc);
     if (!(reach <= GenerationBudget.WORLD_LIMIT)) {
       throw new GenerationLimitException("wood radius is too large");
@@ -788,7 +788,7 @@ public final class WoodVoxelizer {
    */
   private int mainComponent(List<List<Long>> components, String trunk) {
     Branch root = skeleton.branches().stream().filter(branch -> branch.pathId().equals(trunk)).findFirst().orElse(skeleton.branches().get(0));
-    Vec3 base = root.nodes().get(0).position();
+    Vector3d base = root.nodes().get(0).position();
     long rootKey = ShapeGrid.key((int) Math.floor(base.x()), (int) Math.floor(base.y()), (int) Math.floor(base.z()));
     int largest = 0;
     for (int i = 0; i < components.size(); i++) {
@@ -887,8 +887,8 @@ public final class WoodVoxelizer {
     int impliedStart = impliedStart(branch);
     int canopyEnd = canopyEnd(branch);
     for (int i = 0; i + 1 < nodes.size(); i++) {
-      Vec3 a = nodes.get(i).position();
-      Vec3 b = nodes.get(i + 1).position();
+      Vector3d a = nodes.get(i).position();
+      Vector3d b = nodes.get(i + 1).position();
       boolean impliedFence = i >= impliedStart && wantedClass(branch, i, arc) == ShapeClass.FENCE;
       if (i < canopyEnd && segmentClass(branch, i, arc) == ShapeClass.WALL && !impliedFence) {
         budget.charge(3 * (b.sub(a).length() + 1));
@@ -928,8 +928,8 @@ public final class WoodVoxelizer {
     int impliedStart = impliedStart(branch);
     double arc = 0;
     for (int i = 0; i + 1 < nodes.size(); i++) {
-      Vec3 a = nodes.get(i).position();
-      Vec3 b = nodes.get(i + 1).position();
+      Vector3d a = nodes.get(i).position();
+      Vector3d b = nodes.get(i + 1).position();
       boolean impliedFence = i >= impliedStart && wantedClass(branch, i, arc) == ShapeClass.FENCE;
       boolean wall = segmentClass(branch, i, arc) == ShapeClass.WALL && !impliedFence;
       budget.charge(3 * (b.sub(a).length() + 1));
@@ -1076,9 +1076,9 @@ public final class WoodVoxelizer {
     double arc = 0;
     int impliedStart = Math.min(impliedStart(branch), canopyEnd(branch));
     for (int i = 0; i + 1 < nodes.size() && i < impliedStart; i++) {
-      Vec3 a = nodes.get(i).position();
-      Vec3 b = nodes.get(i + 1).position();
-      if (segmentClass(branch, i, arc) == ShapeClass.FENCE && !b.sub(a).normalized().equals(Vec3.ZERO)) {
+      Vector3d a = nodes.get(i).position();
+      Vector3d b = nodes.get(i + 1).position();
+      if (segmentClass(branch, i, arc) == ShapeClass.FENCE && !b.sub(a).normalized().equals(Vector3d.ZERO)) {
         budget.charge(b.sub(a).length() + 1);
         checkVoxelLimit();
         for (int[] voxel : VoxelPaths.line(a, b)) {
@@ -1116,7 +1116,7 @@ public final class WoodVoxelizer {
     }
     // The implied tail makes its own leaf puff, so it cannot count as reaching the canopy.
     for (int i = Math.min(nodes.size() - 1, impliedStart(branch)); i >= 0; i--) {
-      Vec3 p = nodes.get(i).position();
+      Vector3d p = nodes.get(i).position();
       if (touchesCanopy((int) Math.floor(p.x()), (int) Math.floor(p.y()), (int) Math.floor(p.z()))) {
         return i;
       }

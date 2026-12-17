@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.skeleton;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 import java.util.List;
 
@@ -69,7 +69,7 @@ public final class TrunkAxis {
       double sumX = 0;
       double sumZ = 0;
       for (Branch root : roots) {
-        Vec3 point = pointAtHeight(root.nodes(), minY + i);
+        Vector3d point = pointAtHeight(root.nodes(), minY + i);
         sumX += point.x();
         sumZ += point.z();
       }
@@ -94,11 +94,11 @@ public final class TrunkAxis {
    * @param nodes The trunk's nodes.
    * @param y     Height.
    */
-  private static Vec3 pointAtHeight(List<Node> nodes, double y) {
-    Vec3 nearest = nodes.get(0).position();
+  private static Vector3d pointAtHeight(List<Node> nodes, double y) {
+    Vector3d nearest = nodes.get(0).position();
     for (int i = 1; i < nodes.size(); i++) {
-      Vec3 a = nodes.get(i - 1).position();
-      Vec3 b = nodes.get(i).position();
+      Vector3d a = nodes.get(i - 1).position();
+      Vector3d b = nodes.get(i).position();
       if ((a.y() <= y && b.y() >= y) || (a.y() >= y && b.y() <= y)) {
         double span = b.y() - a.y();
         return span == 0 ? a : a.lerp(b, (y - a.y()) / span);
@@ -115,13 +115,13 @@ public final class TrunkAxis {
    *
    * @param point Point to move.
    */
-  public Vec3 recenter(Vec3 point) {
+  public Vector3d recenter(Vector3d point) {
     double position = Math.max(0, Math.min(offsetX.length - 1, point.y() - minY));
     int lower = Math.min(offsetX.length - 1, (int) position);
     int upper = Math.min(offsetX.length - 1, lower + 1);
     double fraction = position - lower;
     double x = offsetX[lower] + (offsetX[upper] - offsetX[lower]) * fraction;
     double z = offsetZ[lower] + (offsetZ[upper] - offsetZ[lower]) * fraction;
-    return new Vec3(point.x() - x, point.y(), point.z() - z);
+    return new Vector3d(point.x() - x, point.y(), point.z() - z);
   }
 }

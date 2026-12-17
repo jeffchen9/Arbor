@@ -20,7 +20,7 @@ package com.jeffch.arbor.viewer;
 
 import tools.jackson.databind.JsonNode;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.BlockRole;
 import com.jeffch.arbor.preset.LevelPreset;
 import com.jeffch.arbor.preset.PresetDocument;
@@ -36,6 +36,7 @@ import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.text.DecimalFormat;
+import java.text.ParseException;
 import java.util.*;
 import java.util.List;
 import java.util.function.*;
@@ -55,6 +56,7 @@ final class SettingsPanel extends JPanel {
   private static final int DRAG_START_PIXELS = 5;
   private static final int LEAF_INDENT = 22;
   private static final int ICON_SIZE = 14;
+  private static final String COMMITTED = "arbor.committed";
   /**
    * Each decorator's title and its key under {@code decorators}, in display order.
    */
@@ -96,14 +98,24 @@ final class SettingsPanel extends JPanel {
   /**
    * The pages, in their order as tabs or side by side.
    */
-  static final List<String> PAGES = List.of("Tree", "Voxelizer", "Decorators", "Export");
+  static final List<String> PAGES = List.of("Tree", "Voxelizer", "Decorators", "Environment", "Export");
+  static final String ENVIRONMENT_PREVIEW = "Environment Preview";
   private final JPanel pagesHolder = new JPanel(new BorderLayout());
   private final Body decoratorBody = new Body();
   private final JScrollPane decoratorScroll = new JScrollPane(decoratorBody);
+  /**
+   * Holds the Environment page, which belongs to the preview rather than the design: see {@link #showEnvironment}.
+   */
+  private final JPanel environmentPage = new JPanel(new BorderLayout());
   private final Set<String> expanded = new HashSet<>();
   private final List<Runnable> refreshers = new ArrayList<>();
   private final List<LevelRow> levelRows = new ArrayList<>();
+  private final List<Integer> leafRows = new ArrayList<>();
   private Consumer<double[][]> profileShown = points -> {
+  };
+  private IntConsumer leavesShown = mask -> {
+  };
+  private IntConsumer levelShown = level -> {
   };
   private DoubleSupplier treeSize = () -> 0;
   private boolean simpleView;
@@ -152,14 +164,14 @@ final class SettingsPanel extends JPanel {
   }
 
   /**
-   * Lays out the pages: Tree, Voxelizer and Decorators as tabs, or any of the four side by side, each under its name,
-   * for a wide editor window when the 3D view has a window of its own.
+   * Lays out the pages: Tree, Voxelizer, Decorators and Environment as tabs, or any of the five side by side, each under
+   * its name, for a wide editor window when the 3D view has a window of its own.
    *
    * @param sideBySide The pages to show side by side, in their usual order whatever order these come in; null for the
    *                   tabs.
    */
   void showPages(Set<String> sideBySide) {
-    List<JComponent> pages = List.of(treeScroll, voxelScroll, decoratorScroll, exportControls);
+    List<JComponent> pages = List.of(treeScroll, voxelScroll, decoratorScroll, environmentPage, exportControls);
     pagesHolder.removeAll();
     // Side by side, the scroll panes' own boxes would double up with the lines between pages, and Export has none,
     // so only the lines below drawn here frame the pages.
@@ -168,20 +180,21 @@ final class SettingsPanel extends JPanel {
     }
     Color line = UIManager.getColor("Component.borderColor");
     if (sideBySide == null) {
-      JTabbedPane tabs = new JTabbedPane();
-      // When the pane is narrow, the tabs wrap onto a second row rather than hiding behind scroll arrows.
-      tabs.setTabLayoutPolicy(JTabbedPane.WRAP_TAB_LAYOUT);
-      // Export is a step of its own rather than more settings, so on one screen it takes the pane in their place:
-      // see showExport.
-      for (int i = 0; i < PAGES.size() - 1; i++) {
-        tabs.addTab(PAGES.get(i), pages.get(i));
+      // When the pane is narrow, the tabs wrap onto a second row rather than hiding behind scroll arrows. Export and
+      // the Environment Preview are steps of their own rather than more settings, so on one screen each takes the pane
+      // in their place: see showExport and showEnvironmentPreview.
+      JTabbedPane design = new JTabbedPane();
+      design.setTabLayoutPolicy(JTabbedPane.WRAP_TAB_LAYOUT);
+      for (int i = 0; i < 3; i++) {
+        design.addTab(PAGES.get(i), pages.get(i));
       }
-      pagesHolder.add(tabs, BorderLayout.CENTER);
+      pagesHolder.add(design, BorderLayout.CENTER);
     } else {
       // ponytail: equal widths; give each page its own divider if people want to size them.
       JPanel row = new JPanel(new GridLayout(1, 0));
       for (int i = 0; i < PAGES.size(); i++) {
-        if (sideBySide.contains(PAGES.get(i))) {
+        // The Environment Preview is a pane of its own, see showEnvironmentPreview.
+        if (sideBySide.contains(PAGES.get(i)) && !PAGES.get(i).equals("Environment")) {
           // A line on every page's left, the first one included, so the controls beside it are set off the same way.
           row.add(titled(PAGES.get(i), pages.get(i), BorderFactory.createMatteBorder(0, 1, 0, 0, line)));
         }
@@ -200,11 +213,45 @@ final class SettingsPanel extends JPanel {
   }
 
   /**
-   * On one screen, shows the Export page in place of the Tree, Voxelizer and Decorators tabs.
+   * Sets up the Environment page. It is the editor's, not the design's, so it comes from outside and nothing
+   * on it marks the design changed. Its wind and sun can be baked into exported trees; call
+   * {@link #environmentChanged} whenever it changes.
+   *
+   * @param page        The Environment page.
+   * @param environment The environment the page shows.
+   */
+  void showEnvironment(JComponent page, Supplier<com.jeffch.arbor.preset.Environment> environment) {
+    environmentPage.removeAll();
+    environmentPage.add(page, BorderLayout.CENTER);
+    environmentPage.revalidate();
+    environmentPage.repaint();
+    exportControls.useEnvironment(environment);
+  }
+
+  /**
+   * Updates the Export page's summary of the wind and sun it bakes in.
+   */
+  void environmentChanged() {
+    exportControls.refresh();
+  }
+
+  /**
+   * On one screen, shows the Export page in place of the settings tabs.
    */
   void showExport() {
     pagesHolder.removeAll();
     pagesHolder.add(titled("Export", exportControls, BorderFactory.createEmptyBorder()), BorderLayout.CENTER);
+    pagesHolder.revalidate();
+    pagesHolder.repaint();
+  }
+
+  /**
+   * Shows the Environment Preview page alone in the pane, in place of the settings or Export.
+   */
+  void showEnvironmentPreview() {
+    pagesHolder.removeAll();
+    pagesHolder.add(titled(ENVIRONMENT_PREVIEW, environmentPage, BorderFactory.createEmptyBorder()),
+            BorderLayout.CENTER);
     pagesHolder.revalidate();
     pagesHolder.repaint();
   }
@@ -346,14 +393,79 @@ final class SettingsPanel extends JPanel {
    * @param text   Text field to watch.
    * @param commit Receives the text.
    */
-  private static void onCommit(JTextField text, Consumer<String> commit) {
-    text.addActionListener(event -> commit.accept(text.getText()));
+  private void onCommit(JTextField text, Consumer<String> commit) {
+    Runnable apply = () -> {
+      text.putClientProperty(COMMITTED, text.getText());
+      commit.accept(text.getText());
+      // A finished text edit is an undo step of its own, even when a click on another control is what finished it.
+      // Queued, so an edit that applies itself later is in.
+      SwingUtilities.invokeLater(document::commit);
+    };
+    text.addActionListener(event -> apply.run());
     text.addFocusListener(new FocusAdapter() {
       @Override
+      public void focusGained(FocusEvent event) {
+        text.putClientProperty(COMMITTED, text.getText());
+      }
+
+      @Override
       public void focusLost(FocusEvent event) {
-        commit.accept(text.getText());
+        // Unchanged text is not applied again: undo removes fields, which must not write their old text back.
+        if (!text.getText().equals(text.getClientProperty(COMMITTED))) {
+          apply.run();
+        }
       }
     });
+  }
+
+  /**
+   * Takes back typing that has not been applied yet, and returns whether there was any.
+   *
+   * @param focused The component with the keyboard.
+   */
+  static boolean dropTyping(Component focused) {
+    if (focused instanceof JFormattedTextField number && number.getFormatter() != null) {
+      String applied;
+      try {
+        applied = number.getFormatter().valueToString(number.getValue());
+      } catch (ParseException e) {
+        return false;
+      }
+      if (applied.equals(number.getText())) {
+        return false;
+      }
+      number.setValue(number.getValue());
+      number.setText(applied);
+      return true;
+    }
+    if (focused instanceof JTextField text && text.getClientProperty(COMMITTED) instanceof String applied
+            && !applied.equals(text.getText())) {
+      text.setText(applied);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Goes back one step in the design's history and redraws the settings.
+   */
+  void undo() {
+    historyStep(document::undo);
+  }
+
+  /**
+   * Goes forward again after an undo.
+   */
+  void redo() {
+    historyStep(document::redo);
+  }
+
+  private void historyStep(Runnable step) {
+    // Redrawing removes the focused field, which must not then apply the text it still shows.
+    if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextField text) {
+      text.putClientProperty(COMMITTED, text.getText());
+    }
+    structural(step);
   }
 
   private static double number(JSpinner spinner) {
@@ -457,6 +569,9 @@ final class SettingsPanel extends JPanel {
     if (text == null && document.changedOnDisk()) {
       text = "The file changed on disk. Revert to load it.";
     }
+    if (text == null && !document.unknown().isEmpty()) {
+      text = "Ignored unknown settings (kept when saving): " + String.join(", ", document.unknown());
+    }
     problem.setForeground(document.error() != null ? ERROR_COLOR : WARNING_COLOR);
     problem.setText(text == null ? "" : text);
     problem.setVisible(text != null);
@@ -506,6 +621,7 @@ final class SettingsPanel extends JPanel {
     int decoratorY = decoratorScroll.getVerticalScrollBar().getValue();
     refreshers.clear();
     levelRows.clear();
+    leafRows.clear();
     treeBody.removeAll();
     voxelBody.removeAll();
     decoratorBody.removeAll();
@@ -530,6 +646,7 @@ final class SettingsPanel extends JPanel {
       addLevelControls(treeBody);
       addSections(treeBody, document.sections(false));
     }
+    reportLevel();
     voxelBody.add(modeSwitch());
     unknownBlocks.setAlignmentX(LEFT_ALIGNMENT);
     unknownBlocks.setVisible(!unknownBlocks.getText().isEmpty());
@@ -808,8 +925,14 @@ final class SettingsPanel extends JPanel {
         fold.header().setMargin(new Insets(margin.top, LEAF_INDENT, margin.bottom, margin.right));
         makeDraggable(fold.header(), leaf);
       }
+      if (leaf >= 0 && parent == treeBody) {
+        leafRows.add(leaf);
+        fold.header().addActionListener(event -> SwingUtilities.invokeLater(this::reportLevel));
+      }
       if (level >= 0 && parent == treeBody) {
         levelRows.add(new LevelRow(document.value("levels[" + level + "].name").asString(), fold));
+        // Swing runs the last listener added first, so wait for the fold's own listener to update the open set.
+        fold.header().addActionListener(event -> SwingUtilities.invokeLater(this::reportLevel));
       }
     }
     if (!sections.isEmpty()) {
@@ -1164,7 +1287,7 @@ final class SettingsPanel extends JPanel {
    */
   private JComponent vectorControl(SettingField field) {
     JsonNode node = document.value(field.path());
-    Vec3 fallback = field.fallback() instanceof Vec3 vector ? vector : Vec3.ZERO;
+    Vector3d fallback = field.fallback() instanceof Vector3d vector ? vector : Vector3d.ZERO;
     double[] shown = node != null
             ? new double[]{node.get(0).asDouble(), node.get(1).asDouble(), node.get(2).asDouble()}
             : new double[]{fallback.x(), fallback.y(), fallback.z()};
@@ -1340,11 +1463,56 @@ final class SettingsPanel extends JPanel {
   }
 
   /**
-   * Tells the viewer the crown radius points while the crown profile editor is on screen and usable, so it can draw
-   * them around the tree; null when the editor is hidden or disabled.
+   * Tells the viewer which leaf generators are being edited, one bit each, so it can show only those leaves.
    *
-   * @param shown Receives the points, or null.
+   * @param shown Receives the mask, or 0 for none.
    */
+  void onLeavesShown(IntConsumer shown) {
+    leavesShown = shown;
+  }
+
+
+  /**
+   * Tells the viewer which branch level to outline.
+   *
+   * @param shown Receives the level index, or -1 for none.
+   */
+  void onLevelShown(IntConsumer shown) {
+    levelShown = shown;
+  }
+
+  /**
+   * Tells the viewer the first branch level to outline, or -1 for none: the first level whose section is open, or
+   * whose leaves section is open. Also tells it which leaf generators to bring out: those with an open section, and
+   * those growing on a level with an open section.
+   */
+  private void reportLevel() {
+    int open = -1;
+    int mask = 0;
+    for (int i = levelRows.size() - 1; i >= 0; i--) {
+      boolean leavesOpen = false;
+      for (int leaf : leafRows) {
+        leavesOpen |= expanded.contains("leaves-" + leaf)
+                && levelRows.get(i).name().equals(document.value("leaves[" + leaf + "].parent").asString());
+      }
+      if (expanded.contains("level-" + i) || leavesOpen) {
+        open = i;
+      }
+    }
+    for (int leaf : leafRows) {
+      String parent = document.value("leaves[" + leaf + "].parent").asString();
+      boolean levelOpen = false;
+      for (int i = 0; i < levelRows.size(); i++) {
+        levelOpen |= expanded.contains("level-" + i) && levelRows.get(i).name().equals(parent);
+      }
+      if ((expanded.contains("leaves-" + leaf) || levelOpen) && leaf < DensityRenderer.MAX_OWNERS) {
+        mask |= 1 << leaf;
+      }
+    }
+    leavesShown.accept(mask);
+    levelShown.accept(open);
+  }
+
   void onProfileShown(Consumer<double[][]> shown) {
     profileShown = shown;
   }

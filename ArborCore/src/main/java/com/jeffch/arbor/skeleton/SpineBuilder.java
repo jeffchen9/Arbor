@@ -21,13 +21,14 @@ package com.jeffch.arbor.skeleton;
 import com.jeffch.arbor.math.Frame;
 import com.jeffch.arbor.math.TreeRandom;
 import com.jeffch.arbor.math.ValueNoise3;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Grows one branch spine: length, orientation, shaping, limits, radius and removal.
@@ -47,7 +48,7 @@ public final class SpineBuilder {
   /**
    * The middle of the origin block, where the tree's center line starts.
    */
-  private static final Vec3 BASE = new Vec3(0.5, 0, 0.5);
+  private static final Vector3d BASE = new Vector3d(0.5, 0, 0.5);
   /**
    * The response a level has to a force it does not list.
    */
@@ -56,33 +57,79 @@ public final class SpineBuilder {
    * Steering begins once a branch is this far out toward the envelope, as a fraction of the radius there.
    */
   private static final double STEER_START = 0.6;
+  /**
+   * Blocks inside a crown limit where a branch is stopped, leaving room for its leaves.
+   */
+  private static final double SHY_INSET = 0.5;
+  /**
+   * The most, in degrees, a shy branch leaving the trunk turns at its base toward room of its own.
+   */
+  private static final double ROOM_TURN = 15;
+  /**
+   * Step in degrees when looking for that room.
+   */
+  private static final double ROOM_STEP = 5;
+  /**
+   * The most, in degrees, a shy branch leaving the trunk starts steeper for lack of room ahead.
+   */
+  private static final double ROOM_RAISE = 35;
+  /**
+   * The steepest such a branch is ever started, in radians from level.
+   */
+  private static final double MAX_ELEVATION = StrictMath.toRadians(75);
+  /**
+   * How far in blocks a half shy branch may grow into the gap around neighbouring blocks: none when fully shy, and
+   * ever farther as shyness falls toward 0.
+   */
+  private static final double INTRUSION = 3;
   private final SpineRequest request;
   private final SpeciesPreset preset;
   private final LevelPreset level;
   private final double scale;
   private final double parentT;
+  /**
+   * Where the branch starts on its parent as a fraction of the parent's length as grown; {@link #parentT} is the
+   * fraction of the parent's uncut length, which the branch's settings vary with.
+   */
+  private final double attachT;
+  /**
+   * The length before crown shyness cut the branch, or NaN when it did not.
+   */
+  private double naturalLength = Double.NaN;
   private final Frame parentFrame;
   /**
    * Where the branch meets its parent, or the trunk base on the ground.
    */
-  private final Vec3 attach;
+  private final Vector3d attach;
   /**
    * Whether the crown envelope limits this branch. Trunks and exempt levels ignore it.
    */
   private final boolean usesEnvelope;
   private final CrownEnvelope envelope;
   /**
+   * Whether neighbours' crown limits stop this branch. Trunks ignore them.
+   */
+  private final boolean shy;
+  /**
+   * Neighbouring blocks this branch keeps clear of, or null when it ignores them (trunks always do).
+   */
+  private final Surroundings.Neighbours neighbours;
+  /**
+   * Gap kept from neighbouring blocks.
+   */
+  private final double gap;
+  /**
    * The heading at the base, set by {@link #orient}.
    */
-  private Vec3 startDirection;
+  private Vector3d startDirection;
   /**
    * The direction away from the parent at the base, which curl out bends toward.
    */
-  private Vec3 startRadial;
+  private Vector3d startRadial;
   /**
    * The sideways direction at the base, which curl right bends toward.
    */
-  private Vec3 startSide;
+  private Vector3d startSide;
 
   /**
    * Works out where the branch attaches: on its parent, or for a trunk at the base (sunk, spread out from the other
@@ -96,15 +143,21 @@ public final class SpineBuilder {
     level = preset.levels().get(request.levelIndex());
     scale = preset.tree().sizeScale();
     parentT = request.placement().t();
+    attachT = request.parent() == null ? parentT : request.parent().fromNatural(parentT);
     parentFrame = request.parent() == null
             ? rootFrame(preset, request.resolver())
-            : request.parent().frame(parentT);
+            : request.parent().frame(attachT);
     attach = request.parent() == null
             ? onGround(BASE.add(trunkOffset()))
-            : request.parent().point(parentT);
+            : request.parent().point(attachT);
     ShapeControl control = preset.shapeControl();
     usesEnvelope = control.enabled() && request.levelIndex() != 0 && !exemptFromEnvelope();
     envelope = control.envelope(request.seed());
+    shy = request.levelIndex() != 0 && request.axis() != null && request.around() != null
+            && request.around().crownLimit() != null;
+    boolean blockShy = request.levelIndex() != 0 && request.around() != null && request.around().shy();
+    neighbours = blockShy ? request.around().neighbours() : null;
+    gap = blockShy ? request.around().gap() : 0;
   }
 
   /**
@@ -113,7 +166,27 @@ public final class SpineBuilder {
    * @param request The branch to build and everything it needs.
    */
   public static Optional<List<Node>> build(SpineRequest request) {
-    return new SpineBuilder(request).run();
+    return grown(request).map(Built::nodes);
+  }
+
+  /**
+   * The nodes of one branch with its length before crown shyness cut it, or empty when it has no length or is
+   * removed.
+   *
+   * @param request The branch to build and everything it needs.
+   */
+  public static Optional<Built> grown(SpineRequest request) {
+    SpineBuilder builder = new SpineBuilder(request);
+    return builder.run().map(nodes -> new Built(nodes, builder.naturalLength));
+  }
+
+  /**
+   * A grown branch.
+   *
+   * @param nodes         Its nodes.
+   * @param naturalLength Its length before crown shyness cut it short, or NaN when it was not cut.
+   */
+  public record Built(List<Node> nodes, double naturalLength) {
   }
 
   /**
@@ -134,8 +207,8 @@ public final class SpineBuilder {
    */
   public static Frame rootFrame(SpeciesPreset preset, ParamResolver resolver) {
     double roll = StrictMath.toRadians(resolver.bind(preset.tree().roll(), "tree.roll", "root").at(0));
-    Vec3 normal = new Vec3(StrictMath.cos(roll), 0, -StrictMath.sin(roll));
-    return new Frame(Vec3.UP, normal, Vec3.UP.cross(normal));
+    Vector3d normal = new Vector3d(StrictMath.cos(roll), 0, -StrictMath.sin(roll));
+    return new Frame(Vector3d.UP, normal, Vector3d.UP.cross(normal));
   }
 
   /**
@@ -143,7 +216,7 @@ public final class SpineBuilder {
    *
    * @param point Point to check.
    */
-  private static boolean finite(Vec3 point) {
+  private static boolean finite(Vector3d point) {
     return Double.isFinite(point.x()) && Double.isFinite(point.y()) && Double.isFinite(point.z());
   }
 
@@ -153,11 +226,11 @@ public final class SpineBuilder {
    * @param force A wind force.
    * @param seed  Tree seed.
    */
-  public static Vec3 windHeading(ForceSettings force, long seed) {
+  public static Vector3d windHeading(ForceSettings force, long seed) {
     double turn = force.wind().directionVariance() == 0 ? 0 : TreeRandom
             .forPath(seed, "force/" + force.name() + "/heading")
             .range(-force.wind().directionVariance(), force.wind().directionVariance());
-    return rotate(force.vector().normalized(), Vec3.UP, StrictMath.toRadians(turn));
+    return rotate(force.vector().normalized(), Vector3d.UP, StrictMath.toRadians(turn));
   }
 
   /**
@@ -167,8 +240,8 @@ public final class SpineBuilder {
    * @param force A force other than wind.
    * @param point Where to measure the push.
    */
-  private static Vec3 forceAt(ForceSettings force, Vec3 point) {
-    Vec3 reference = force.type() == ForceSettings.Type.ATTRACTOR ? force.position() : BASE;
+  private static Vector3d forceAt(ForceSettings force, Vector3d point) {
+    Vector3d reference = force.type() == ForceSettings.Type.ATTRACTOR ? force.position() : BASE;
     double distance = point.sub(reference).length();
     double strength = force.strength() / (1 + force.falloff() * distance);
     return switch (force.type()) {
@@ -184,13 +257,13 @@ public final class SpineBuilder {
    * @param path     Points along the branch.
    * @param fraction Share of the length to keep, from 0 to 1.
    */
-  private static List<Vec3> cutAtFraction(List<Vec3> path, double fraction) {
+  private static List<Vector3d> cutAtFraction(List<Vector3d> path, double fraction) {
     double total = 0;
     for (int i = 1; i < path.size(); i++) {
       total += path.get(i).sub(path.get(i - 1)).length();
     }
     double target = total * fraction;
-    List<Vec3> result = new ArrayList<>();
+    List<Vector3d> result = new ArrayList<>();
     result.add(path.get(0));
     double walked = 0;
     for (int i = 1; i < path.size(); i++) {
@@ -213,8 +286,8 @@ public final class SpineBuilder {
    * @param value     Noise to clean up.
    * @param threshold Size below which a value is removed.
    */
-  private static Vec3 thresholded(Vec3 value, double threshold) {
-    return new Vec3(soft(value.x(), threshold), soft(value.y(), threshold), soft(value.z(), threshold));
+  private static Vector3d thresholded(Vector3d value, double threshold) {
+    return new Vector3d(soft(value.x(), threshold), soft(value.y(), threshold), soft(value.z(), threshold));
   }
 
   /**
@@ -238,7 +311,7 @@ public final class SpineBuilder {
    * @param axis    Unit axis.
    * @param radians Angle to turn.
    */
-  private static Vec3 rotate(Vec3 vector, Vec3 axis, double radians) {
+  private static Vector3d rotate(Vector3d vector, Vector3d axis, double radians) {
     if (radians == 0) {
       return vector;
     }
@@ -264,29 +337,29 @@ public final class SpineBuilder {
    *
    * @param base Trunk base before it is moved.
    */
-  private Vec3 onGround(Vec3 base) {
+  private Vector3d onGround(Vector3d base) {
     GroundPlane ground = preset.tree().ground();
     if (ground.flat()) {
       return base;
     }
-    Vec3 surface = base.add(new Vec3(0, ground.heightAt(base.x(), base.z()), 0));
-    Vec3 lean = preset.tree().slopeRecovery() > 0 ? ground.normal().normalized() : Vec3.UP;
+    Vector3d surface = base.add(new Vector3d(0, ground.heightAt(base.x(), base.z()), 0));
+    Vector3d lean = preset.tree().slopeRecovery() > 0 ? ground.normal().normalized() : Vector3d.UP;
     return surface.sub(lean.scale(baseRadius() * ground.steepness()));
   }
 
   /**
    * Moves a trunk out from the tree's center, in the direction it leans, when the tree has several.
    */
-  private Vec3 trunkOffset() {
+  private Vector3d trunkOffset() {
     double spread = preset.tree().trunkSpread() * scale;
     if (spread <= 0 || request.rootCount() < 2) {
-      return Vec3.ZERO;
+      return Vector3d.ZERO;
     }
     double roll = StrictMath.toRadians(request.placement().rollDeg()
             + bind(level.orientation().startRoll(), "orientation.startRoll").at(parentT));
-    Vec3 normal = parentFrame.normal();
-    Vec3 binormal = parentFrame.tangent().cross(normal).normalized();
-    Vec3 radial = normal.scale(StrictMath.cos(roll)).add(binormal.scale(StrictMath.sin(roll)));
+    Vector3d normal = parentFrame.normal();
+    Vector3d binormal = parentFrame.tangent().cross(normal).normalized();
+    Vector3d radial = normal.scale(StrictMath.cos(roll)).add(binormal.scale(StrictMath.sin(roll)));
     double reach = 0.6 + 0.8 * TreeRandom.forPath(request.seed(), request.pathId() + "#trunk-spread").nextDouble();
     return radial.scale(spread * reach);
   }
@@ -301,8 +374,11 @@ public final class SpineBuilder {
     }
     orient();
     // Sink starts the branch a little inside its parent, so the joint has no gap.
-    Vec3 start = attach.sub(startDirection.scale(request.placement().sink() * scale));
-    double length = fitToEnvelope(resolveLength(baseRadius), start);
+    Vector3d start = attach.sub(startDirection.scale(request.placement().sink() * scale));
+    double length = fitToEnvelope(withGrowth(resolveLength(baseRadius), baseRadius), start);
+    if (shy && request.parent() != null && request.parent().branch().level() == 0) {
+      raiseForRoom(length, start);
+    }
     if (length <= 0) {
       return Optional.empty();
     }
@@ -313,18 +389,18 @@ public final class SpineBuilder {
       throw new GenerationLimitException("tree exceeds the limit of " + MAX_NODES + " spine nodes");
     }
     double step = length / segments;
-    Vec3[] points = grow(start, segments, step);
+    Vector3d[] points = grow(start, segments, step);
     points = deform(points, step);
-    for (Vec3 point : points) {
+    for (Vector3d point : points) {
       if (!finite(point)) {
         throw invalid("settings produced invalid positions");
       }
     }
-    List<Vec3> limited = applyLimits(points);
+    List<Vector3d> limited = applyLimits(points);
     if (limited.size() < 2) {
       return Optional.empty();
     }
-    for (Vec3 point : limited) {
+    for (Vector3d point : limited) {
       if (Math.abs(point.x()) > GenerationBudget.WORLD_LIMIT || Math.abs(point.y()) > GenerationBudget.WORLD_LIMIT
               || Math.abs(point.z()) > GenerationBudget.WORLD_LIMIT) {
         throw invalid("branch extends more than " + (int) GenerationBudget.WORLD_LIMIT + " blocks from the origin");
@@ -380,7 +456,7 @@ public final class SpineBuilder {
   private double baseRadius() {
     RadiusSettings settings = level.radius();
     double radius = Math.max(0, bind(settings.absolute(), "radius.absolute").at(parentT)) * scale;
-    double parentRadius = request.parent() == null ? 0 : request.parent().radius(parentT);
+    double parentRadius = request.parent() == null ? 0 : request.parent().radius(attachT);
     radius += Math.max(0, bind(settings.percentOfParent(), "radius.percentOfParent").at(parentT)) * parentRadius;
     radius = Math.clamp(radius, settings.min() * scale, settings.max() * scale);
     if (request.parent() != null && settings.clampToParent()) {
@@ -397,7 +473,7 @@ public final class SpineBuilder {
    */
   private double resolveLength(double baseRadius) {
     LengthSettings settings = level.length();
-    double parentLength = request.parent() == null ? 0 : request.parent().length();
+    double parentLength = request.parent() == null ? 0 : request.parent().naturalLength();
     double value = Math.max(0, bind(settings.absolute(), "length.absolute").at(parentT)) * scale
             + Math.max(0, bind(settings.percentOfParent(), "length.percentOfParent").at(parentT)) * parentLength
             + Math.max(0, bind(settings.percentOfRadius(), "length.percentOfRadius").at(parentT)) * baseRadius;
@@ -408,34 +484,140 @@ public final class SpineBuilder {
   }
 
   /**
+   * The length with the extra growth the surroundings allow toward this branch's heading, so a crown reaches out to
+   * fill room it has to itself. A branch on a trunk grows by the whole factor; a branch on another branch already
+   * inherits its parent's growth through the share of the parent's length it takes, so only its own part grows.
+   * Upright branches grow less, in proportion to how little they point sideways.
+   *
+   * @param length     Length as the preset sets it.
+   * @param baseRadius Radius at the base.
+   */
+  private double withGrowth(double length, double baseRadius) {
+    if (request.levelIndex() == 0 || request.around() == null || request.around().crownGrowth() == null
+            || length <= 0) {
+      return length;
+    }
+    double flat = Math.hypot(startDirection.x(), startDirection.z());
+    if (flat < 1e-6) {
+      return length;
+    }
+    double heading = StrictMath.toDegrees(StrictMath.atan2(startDirection.z(), startDirection.x()));
+    double extra = (request.around().growth(heading) - 1) * flat;
+    if (extra <= 0) {
+      return length;
+    }
+    if (request.parent() == null || request.parent().branch().level() == 0) {
+      return length * (1 + extra);
+    }
+    LengthSettings settings = level.length();
+    double own = Math.max(0, bind(settings.absolute(), "length.absolute").at(parentT)) * scale
+            + Math.max(0, bind(settings.percentOfRadius(), "length.percentOfRadius").at(parentT)) * baseRadius;
+    return length + Math.min(own, length) * extra;
+  }
+
+  /**
    * Sets the starting heading. The branch leaves its parent at the start angle (0 along the parent, 0.5 straight
    * out), on the side picked by its roll. Alignment turns the parent's frame toward the sky first, and align turns
    * the chosen side toward the sky, so branches favor growing upward instead of down.
    */
   private void orient() {
-    Vec3 tangent = parentFrame.tangent();
+    Vector3d tangent = parentFrame.tangent();
     // "Up" as seen from the parent: the sky direction with the part along the parent removed.
-    Vec3 sky = Vec3.UP.sub(tangent.scale(Vec3.UP.dot(tangent))).normalized();
-    Vec3 normal = parentFrame.normal();
+    Vector3d sky = Vector3d.UP.sub(tangent.scale(Vector3d.UP.dot(tangent))).normalized();
+    Vector3d normal = parentFrame.normal();
     double alignment = level.orientation().alignment();
-    if (alignment > 0 && !sky.equals(Vec3.ZERO)) {
-      Vec3 blended = normal.lerp(sky, alignment).normalized();
-      normal = blended.equals(Vec3.ZERO) ? sky : blended;
+    if (alignment > 0 && !sky.equals(Vector3d.ZERO)) {
+      Vector3d blended = normal.lerp(sky, alignment).normalized();
+      normal = blended.equals(Vector3d.ZERO) ? sky : blended;
     }
-    Vec3 binormal = tangent.cross(normal).normalized();
+    Vector3d binormal = tangent.cross(normal).normalized();
     double rollDeg = request.placement().rollDeg() + bind(level.orientation().startRoll(), "orientation.startRoll").at(parentT);
     double roll = StrictMath.toRadians(rollDeg);
-    Vec3 radial = normal.scale(StrictMath.cos(roll)).add(binormal.scale(StrictMath.sin(roll)));
+    Vector3d radial = normal.scale(StrictMath.cos(roll)).add(binormal.scale(StrictMath.sin(roll)));
     double align = level.generation().align();
-    if (align > 0 && !sky.equals(Vec3.ZERO)) {
-      Vec3 blended = radial.lerp(sky, align).normalized();
-      radial = blended.equals(Vec3.ZERO) ? sky : blended;
+    if (align > 0 && !sky.equals(Vector3d.ZERO)) {
+      Vector3d blended = radial.lerp(sky, align).normalized();
+      radial = blended.equals(Vector3d.ZERO) ? sky : blended;
     }
     double angle = request.placement().extendsParent() ? 0
             : bind(level.orientation().startAngle(), "orientation.startAngle").at(parentT) * Math.PI;
     startDirection = tangent.scale(StrictMath.cos(angle)).add(radial.scale(StrictMath.sin(angle))).normalized();
     startRadial = radial;
     startSide = tangent.cross(radial).normalized();
+    if (shy && request.parent() != null && request.parent().branch().level() == 0) {
+      turnTowardRoom();
+    }
+  }
+
+  /**
+   * Crown shyness for a branch leaving the trunk: turns it once, at its base, by up to {@value #ROOM_TURN} degrees
+   * about the vertical toward the heading nearby with the most room before the crown limit, so fewer branches start
+   * straight at a neighbour and more fill the far corners of the tree's own ground. The branch then grows as it
+   * would; nothing bends it later.
+   */
+  private void turnTowardRoom() {
+    double flat = Math.hypot(startDirection.x(), startDirection.z());
+    if (flat < 1e-6) {
+      return;
+    }
+    double heading = StrictMath.toDegrees(StrictMath.atan2(startDirection.z(), startDirection.x()));
+    double best = 0;
+    double bestRoom = request.around().reach(heading);
+    for (double turn = -ROOM_TURN; turn <= ROOM_TURN; turn += ROOM_STEP) {
+      double room = request.around().reach(heading + turn);
+      if (room > bestRoom + 1e-9) {
+        best = turn;
+        bestRoom = room;
+      }
+    }
+    if (best == 0) {
+      return;
+    }
+    // Headings turn from +x toward +z, which is a turn about -y.
+    double radians = -StrictMath.toRadians(best);
+    startDirection = rotate(startDirection, Vector3d.UP, radians).normalized();
+    startRadial = rotate(startRadial, Vector3d.UP, radians);
+    startSide = rotate(startSide, Vector3d.UP, radians);
+  }
+
+  /**
+   * Crown shyness for a branch leaving the trunk with too little room ahead: starts it steeper, once, at its base, by
+   * up to {@value #ROOM_RAISE} degrees, so its length runs up rather than out and fewer of its side branches are cut
+   * off at the crown limit, as crowded trees grow narrow upright crowns. The branch then grows as it would.
+   *
+   * @param length Planned length.
+   * @param start  Where the branch starts.
+   */
+  private void raiseForRoom(double length, Vector3d start) {
+    double flat = Math.hypot(startDirection.x(), startDirection.z());
+    if (flat < 1e-6 || length <= 0) {
+      return;
+    }
+    Vector3d centred = centered(start);
+    double x = centred.x() - BASE.x();
+    double z = centred.z() - BASE.z();
+    double heading = StrictMath.toDegrees(StrictMath.atan2(startDirection.z(), startDirection.x()));
+    double room = Math.max(0, request.around().reach(heading) - SHY_INSET - Math.hypot(x, z));
+    if (length * flat <= room) {
+      return;
+    }
+    double elevation = StrictMath.atan2(startDirection.y(), flat);
+    double wanted = StrictMath.acos(Math.clamp(room / length, 0, 1));
+    double raised = Math.min(wanted, Math.min(elevation + StrictMath.toRadians(ROOM_RAISE), MAX_ELEVATION));
+    if (raised <= elevation) {
+      return;
+    }
+    Vector3d out = new Vector3d(startDirection.x() / flat, 0, startDirection.z() / flat);
+    Vector3d steeper = out.scale(StrictMath.cos(raised)).add(Vector3d.UP.scale(StrictMath.sin(raised)));
+    Vector3d axis = startDirection.cross(steeper);
+    if (axis.length() < 1e-9) {
+      return;
+    }
+    axis = axis.normalized();
+    double angle = raised - elevation;
+    startDirection = steeper.normalized();
+    startRadial = rotate(startRadial, axis, angle);
+    startSide = rotate(startSide, axis, angle);
   }
 
   /**
@@ -445,7 +627,7 @@ public final class SpineBuilder {
    * @param length Planned length.
    * @param start  Where the branch starts.
    */
-  private double fitToEnvelope(double length, Vec3 start) {
+  private double fitToEnvelope(double length, Vector3d start) {
     if (!usesEnvelope || preset.shapeControl().action() != ShapeControl.Action.SCALE_LENGTH || length <= 0) {
       return length;
     }
@@ -465,8 +647,8 @@ public final class SpineBuilder {
    *
    * @param point Point to check.
    */
-  private boolean insideEnvelope(Vec3 point) {
-    return envelope.contains(centered(point), request.treeHeight(), scale, level.length().crownReach());
+  private boolean insideEnvelope(Vector3d point) {
+    return envelope.contains(enveloped(point), request.treeHeight(), scale, level.length().crownReach());
   }
 
   /**
@@ -474,8 +656,20 @@ public final class SpineBuilder {
    *
    * @param point Point to move.
    */
-  private Vec3 centered(Vec3 point) {
+  private Vector3d centered(Vector3d point) {
     return request.axis() == null ? point : request.axis().recenter(point);
+  }
+
+  /**
+   * The point as the crown envelope sees it: centred on the trunk, and where the surroundings let the crown grow out
+   * to fill room of its own, drawn in toward the trunk so the envelope stretches that way (see
+   * {@link Surroundings#envelopeView}). Elsewhere just centred.
+   *
+   * @param point Point to move.
+   */
+  private Vector3d enveloped(Vector3d point) {
+    Vector3d centred = centered(point);
+    return request.around() == null ? centred : request.around().envelopeView(centred);
   }
 
   /**
@@ -487,7 +681,7 @@ public final class SpineBuilder {
    * @param segments Number of steps.
    * @param step     Length of each step.
    */
-  private Vec3[] grow(Vec3 start, int segments, double step) {
+  private Vector3d[] grow(Vector3d start, int segments, double step) {
     ShapeSettings shape = level.shape();
     NoiseSettings noise = level.noise();
     BoundParam gravity = bind(shape.gravity(), "shape.gravity");
@@ -510,13 +704,13 @@ public final class SpineBuilder {
     // Thick branches resist wind: 1 for a radius of one block or more.
     double thickness = Math.min(1, baseRadius() / scale);
 
-    Vec3[] points = new Vec3[segments + 1];
+    Vector3d[] points = new Vector3d[segments + 1];
     points[0] = start;
-    Vec3 direction = startDirection;
+    Vector3d direction = startDirection;
     for (int i = 0; i < segments; i++) {
       double s = i / (double) segments;
-      Vec3 point = points[i];
-      Vec3 heading = direction;
+      Vector3d point = points[i];
+      Vector3d heading = direction;
       // Bending settings are per block at unit scale, so segment length does not change the shape.
       double blocks = step / scale;
       if (earlyNoise != null) {
@@ -524,10 +718,10 @@ public final class SpineBuilder {
         double amount = earlyAmount.at(s) * (1 - straightness.at(s) * (1 - s)) * blocks;
         heading = heading.add(thresholded(earlyNoise.at(s), noise.earlyThreshold()).scale(amount));
       }
-      heading = heading.add(Vec3.UP.scale(-gravity.at(s) * blocks));
+      heading = heading.add(Vector3d.UP.scale(-gravity.at(s) * blocks));
       heading = applyAncestor(heading, point, ancestor.at(s) * blocks);
       for (BoundForce force : forces) {
-        Vec3 push = force.force().type() == ForceSettings.Type.WIND
+        Vector3d push = force.force().type() == ForceSettings.Type.WIND
                 ? windAt(force, point, thickness) : forceAt(force.force(), point);
         heading = heading.add(push.scale(force.response().at(s) * blocks));
       }
@@ -543,8 +737,8 @@ public final class SpineBuilder {
         throw invalid("bending settings are too large");
       }
       // If the pushes cancel out exactly, keep going the same way.
-      Vec3 next = heading.normalized();
-      direction = next.equals(Vec3.ZERO) ? direction : next;
+      Vector3d next = heading.normalized();
+      direction = next.equals(Vector3d.ZERO) ? direction : next;
       points[i + 1] = point.add(slopeBent(direction, (i + 0.5) / segments).scale(step));
     }
     return points;
@@ -557,14 +751,14 @@ public final class SpineBuilder {
    * @param direction Growth direction.
    * @param s         Fraction of the way along the branch.
    */
-  private Vec3 slopeBent(Vec3 direction, double s) {
+  private Vector3d slopeBent(Vector3d direction, double s) {
     double recovery = preset.tree().slopeRecovery();
     if (request.parent() != null || preset.tree().ground().flat() || recovery <= 0) {
       return direction;
     }
-    Vec3 normal = preset.tree().ground().normal().normalized();
+    Vector3d normal = preset.tree().ground().normal().normalized();
     double angle = StrictMath.acos(Math.clamp(normal.y(), -1, 1)) * (1 - smooth(s / recovery));
-    return rotate(direction, Vec3.UP.cross(normal).normalized(), angle);
+    return rotate(direction, Vector3d.UP.cross(normal).normalized(), angle);
   }
 
   /**
@@ -574,14 +768,14 @@ public final class SpineBuilder {
    * @param point   Current point.
    * @param amount  How strongly to bend: positive toward the parent, negative away.
    */
-  private Vec3 applyAncestor(Vec3 heading, Vec3 point, double amount) {
+  private Vector3d applyAncestor(Vector3d heading, Vector3d point, double amount) {
     if (request.parent() == null || amount == 0) {
       return heading;
     }
     // The direction back to the parent's center line, ignoring how far along the parent the point is.
-    Vec3 offset = point.sub(attach);
-    Vec3 toParent = offset.sub(parentFrame.tangent().scale(offset.dot(parentFrame.tangent()))).normalized().scale(-1);
-    Vec3 pull = toParent.scale(amount);
+    Vector3d offset = point.sub(attach);
+    Vector3d toParent = offset.sub(parentFrame.tangent().scale(offset.dot(parentFrame.tangent()))).normalized().scale(-1);
+    Vector3d pull = toParent.scale(amount);
     double opposing = Math.max(0, -heading.normalized().dot(pull.normalized()));
     return heading.add(pull).add(parentFrame.tangent().scale(Math.abs(amount) * opposing));
   }
@@ -591,7 +785,7 @@ public final class SpineBuilder {
    *
    * @param force A wind force.
    */
-  private Vec3 windHeading(ForceSettings force) {
+  private Vector3d windHeading(ForceSettings force) {
     return force.type() != ForceSettings.Type.WIND ? null : windHeading(force, request.seed());
   }
 
@@ -615,7 +809,7 @@ public final class SpineBuilder {
    * @param point     Current point.
    * @param thickness Branch radius here.
    */
-  private Vec3 windAt(BoundForce bound, Vec3 point, double thickness) {
+  private Vector3d windAt(BoundForce bound, Vector3d point, double thickness) {
     ForceSettings force = bound.force();
     ForceSettings.Wind wind = force.wind();
     double strength = force.strength() / (1 + force.falloff() * point.sub(BASE).length());
@@ -633,21 +827,21 @@ public final class SpineBuilder {
    * @param heading Current growth direction.
    * @param point   Current point.
    */
-  private Vec3 applySteer(Vec3 heading, Vec3 point) {
+  private Vector3d applySteer(Vector3d heading, Vector3d point) {
     double steer = preset.shapeControl().steer();
     if (!usesEnvelope || steer <= 0) {
       return heading;
     }
-    double limit = envelope.edgeAt(centered(point), request.treeHeight(), scale) * level.length().crownReach();
+    double limit = envelope.edgeAt(enveloped(point), request.treeHeight(), scale) * level.length().crownReach();
     if (limit <= 0) {
       return heading;
     }
-    Vec3 relative = centered(point);
+    Vector3d relative = enveloped(point);
     double proximity = CrownEnvelope.radialDistance(relative) / limit;
     if (proximity <= STEER_START) {
       return heading;
     }
-    Vec3 outward = new Vec3(relative.x() - BASE.x(), 0, relative.z() - BASE.z()).normalized();
+    Vector3d outward = new Vector3d(relative.x() - BASE.x(), 0, relative.z() - BASE.z()).normalized();
     double outwardSpeed = heading.dot(outward);
     if (outwardSpeed <= 0) {
       return heading;
@@ -655,9 +849,33 @@ public final class SpineBuilder {
     // Grows from 0 where steering starts to full strength at the envelope. The outward part of the heading is
     // moved, in proportion, into the direction along the surface.
     double strength = Math.min(1, steer * (proximity - STEER_START) / (1 - STEER_START));
-    Vec3 along = heading.sub(outward.scale(outwardSpeed));
-    along = along.length() < 1e-6 ? Vec3.UP : along.normalized();
+    Vector3d along = heading.sub(outward.scale(outwardSpeed));
+    along = along.length() < 1e-6 ? Vector3d.UP : along.normalized();
     return heading.sub(outward.scale(outwardSpeed * strength)).add(along.scale(outwardSpeed * strength));
+  }
+
+  /**
+   * How far from the trunk a branch may grow toward a horizontal offset: a little inside the crown limit there,
+   * leaving room for its leaves.
+   *
+   * @param x Offset along x from the trunk at the same height.
+   * @param z Offset along z from the trunk at the same height.
+   */
+  private double stopAt(double x, double z) {
+    return Math.max(0.5, request.around().reach(StrictMath.toDegrees(StrictMath.atan2(z, x))) - SHY_INSET);
+  }
+
+  /**
+   * How far a point lies past this branch's stopping point toward its heading, negative inside it. Measured from the
+   * trunk at the point's height, so a trunk bent by wind carries its crown limits with it.
+   *
+   * @param point Point to check.
+   */
+  private double pastLimit(Vector3d point) {
+    Vector3d relative = centered(point);
+    double x = relative.x() - BASE.x();
+    double z = relative.z() - BASE.z();
+    return Math.hypot(x, z) - stopAt(x, z);
   }
 
   /**
@@ -667,7 +885,7 @@ public final class SpineBuilder {
    * @param points Grown points; changed in place.
    * @param step   Length of each step.
    */
-  private Vec3[] deform(Vec3[] points, double step) {
+  private Vector3d[] deform(Vector3d[] points, double step) {
     ShapeSettings shape = level.shape();
     NoiseSettings noise = level.noise();
     PathSettings pathSettings = level.path();
@@ -684,18 +902,18 @@ public final class SpineBuilder {
     double tile = pathSettings.length() * scale;
     List<Frame> frames = Frame.parallelTransport(Arrays.asList(points), parentFrame.normal());
 
-    Vec3[] deformed = new Vec3[points.length];
+    Vector3d[] deformed = new Vector3d[points.length];
     deformed[0] = points[0];
     for (int i = 1; i < points.length; i++) {
       double s = i / (double) segments;
       double arc = i * step;
       Frame frame = frames.get(i);
-      Vec3 offset = Vec3.ZERO;
+      Vector3d offset = Vector3d.ZERO;
       if (pathAmount.value() != 0) {
         // A sine wave one tile long, whose side turns by the path twist per tile and which eases in over the first
         // quarter tile.
         double rotation = StrictMath.toRadians(pathSettings.twist()) * arc / tile;
-        Vec3 lateral = frame.normal().scale(StrictMath.cos(rotation)).add(frame.binormal().scale(StrictMath.sin(rotation)));
+        Vector3d lateral = frame.normal().scale(StrictMath.cos(rotation)).add(frame.binormal().scale(StrictMath.sin(rotation)));
         double phase = 2 * Math.PI * (arc / tile + pathOffset.at(s));
         offset = offset.add(lateral.scale(StrictMath.sin(phase) * pathAmount.at(s) * scale
                 * smooth(arc / (tile * 0.25))));
@@ -724,7 +942,7 @@ public final class SpineBuilder {
    *
    * @param points Points of the branch; changed in place.
    */
-  private Vec3[] applyJink(Vec3[] points) {
+  private Vector3d[] applyJink(Vector3d[] points) {
     JinkSettings jink = level.jink();
     if (jink.amount() <= 0) {
       return points;
@@ -740,13 +958,13 @@ public final class SpineBuilder {
       int index = (int) Math.round((j + jitter) * segments / pieces);
       breaks[j] = Math.max(breaks[j - 1] + 1, Math.min(segments - (pieces - j), index));
     }
-    Vec3[] jinked = points.clone();
+    Vector3d[] jinked = points.clone();
     for (int j = 0; j < pieces; j++) {
-      Vec3 from = points[breaks[j]];
-      Vec3 to = points[breaks[j + 1]];
+      Vector3d from = points[breaks[j]];
+      Vector3d to = points[breaks[j + 1]];
       int span = breaks[j + 1] - breaks[j];
       for (int i = breaks[j]; i <= breaks[j + 1]; i++) {
-        Vec3 straight = from.lerp(to, (i - breaks[j]) / (double) span);
+        Vector3d straight = from.lerp(to, (i - breaks[j]) / (double) span);
         jinked[i] = points[i].lerp(straight, jink.amount());
       }
     }
@@ -754,12 +972,13 @@ public final class SpineBuilder {
   }
 
   /**
-   * Shortens the spine: a random break, then the tree's height limit, then the crown envelope.
+   * Shortens the spine: a random break, then the tree's height limit, the crown envelope, and in a forest where it
+   * would reach past a crown limit or into the gap kept from neighbouring blocks.
    *
    * @param points Points of the branch.
    */
-  private List<Vec3> applyLimits(Vec3[] points) {
-    List<Vec3> path = new ArrayList<>(Arrays.asList(points));
+  private List<Vector3d> applyLimits(Vector3d[] points) {
+    List<Vector3d> path = new ArrayList<>(Arrays.asList(points));
     BreakSettings breakage = level.breakage();
     if (breakage.chance() > 0
             && TreeRandom.forPath(request.seed(), request.pathId() + "#break").chance(breakage.chance())) {
@@ -767,7 +986,22 @@ public final class SpineBuilder {
     }
     path = cutAtHeight(path);
     if (usesEnvelope) {
-      path = cutAtEnvelope(path);
+      path = cutWhere(path, this::insideEnvelope);
+    }
+    if (shy || neighbours != null) {
+      List<Vector3d> uncut = path;
+      if (shy) {
+        path = cutWhere(path, point -> pastLimit(point) <= 0);
+      }
+      if (neighbours != null) {
+        path = cutAtIntrusion(path);
+      }
+      if (path.size() >= 2 && !path.equals(uncut)) {
+        naturalLength = 0;
+        for (int i = 1; i < uncut.size(); i++) {
+          naturalLength += uncut.get(i).sub(uncut.get(i - 1)).length();
+        }
+      }
     }
     return path;
   }
@@ -778,17 +1012,17 @@ public final class SpineBuilder {
    *
    * @param path Points along the branch.
    */
-  private List<Vec3> cutAtHeight(List<Vec3> path) {
+  private List<Vector3d> cutAtHeight(List<Vector3d> path) {
     double maximum = preset.tree().maxHeight();
     if (path.get(0).y() > maximum) {
       return List.of();
     }
-    List<Vec3> result = new ArrayList<>();
+    List<Vector3d> result = new ArrayList<>();
     result.add(path.get(0));
     for (int i = 1; i < path.size(); i++) {
-      Vec3 point = path.get(i);
+      Vector3d point = path.get(i);
       if (point.y() > maximum) {
-        Vec3 previous = path.get(i - 1);
+        Vector3d previous = path.get(i - 1);
         result.add(previous.lerp(point, (maximum - previous.y()) / (point.y() - previous.y())));
         return result;
       }
@@ -798,28 +1032,29 @@ public final class SpineBuilder {
   }
 
   /**
-   * The path up to where it first leaves the envelope. The exit point is found by halving the last segment 24
-   * times, which pins it to well under a millionth of a block. Empty when the branch starts outside.
+   * The path up to where it first leaves a region, such as the envelope. The exit point is found by halving the last
+   * segment 24 times, which pins it to well under a millionth of a block. Empty when the branch starts outside.
    *
-   * @param path Points along the branch.
+   * @param path   Points along the branch.
+   * @param region Whether a point is inside the region.
    */
-  private List<Vec3> cutAtEnvelope(List<Vec3> path) {
-    if (path.isEmpty() || !insideEnvelope(path.get(0))) {
+  private List<Vector3d> cutWhere(List<Vector3d> path, Predicate<Vector3d> region) {
+    if (path.isEmpty() || !region.test(path.get(0))) {
       return List.of();
     }
-    List<Vec3> result = new ArrayList<>();
+    List<Vector3d> result = new ArrayList<>();
     result.add(path.get(0));
     for (int i = 1; i < path.size(); i++) {
-      Vec3 point = path.get(i);
-      if (insideEnvelope(point)) {
+      Vector3d point = path.get(i);
+      if (region.test(point)) {
         result.add(point);
         continue;
       }
-      Vec3 inside = path.get(i - 1);
-      Vec3 outside = point;
+      Vector3d inside = path.get(i - 1);
+      Vector3d outside = point;
       for (int iteration = 0; iteration < 24; iteration++) {
-        Vec3 middle = inside.lerp(outside, 0.5);
-        if (insideEnvelope(middle)) {
+        Vector3d middle = inside.lerp(outside, 0.5);
+        if (region.test(middle)) {
           inside = middle;
         } else {
           outside = middle;
@@ -832,6 +1067,29 @@ public final class SpineBuilder {
   }
 
   /**
+   * The path up to where it has grown too far within the gap around neighbouring blocks: a fully shy branch stops
+   * before the gap, a half shy one after {@value #INTRUSION} blocks inside it. Empty when a fully shy branch
+   * starts inside the gap.
+   *
+   * @param path Points along the branch.
+   */
+  private List<Vector3d> cutAtIntrusion(List<Vector3d> path) {
+    double shyness = Math.clamp(request.around().shyness(), 1e-6, 1);
+    double allowed = INTRUSION * (1 - shyness) / shyness;
+    double inside = 0;
+    for (int i = 0; i < path.size(); i++) {
+      Vector3d point = path.get(i);
+      if (request.around().near(point.x(), point.y(), point.z())) {
+        inside += i == 0 ? 0 : point.sub(path.get(i - 1)).length();
+        if (inside >= allowed) {
+          return path.subList(0, i);
+        }
+      }
+    }
+    return path;
+  }
+
+  /**
    * Gives every point a radius from the taper curve, measured against the planned length so a branch cut short
    * keeps a thick end rather than re-tapering. Length compensation pulls the radius back toward the base radius.
    *
@@ -839,7 +1097,7 @@ public final class SpineBuilder {
    * @param baseRadius    Radius at the base.
    * @param plannedLength Length before any cuts.
    */
-  private List<Node> applyRadius(List<Vec3> path, double baseRadius, double plannedLength) {
+  private List<Node> applyRadius(List<Vector3d> path, double baseRadius, double plannedLength) {
     RadiusSettings settings = level.radius();
     List<Node> nodes = new ArrayList<>(path.size());
     double arc = 0;
@@ -863,7 +1121,7 @@ public final class SpineBuilder {
    * @param baseRadius Radius at the base.
    * @param length     Planned length.
    */
-  private boolean removed(List<Vec3> path, double baseRadius, double length) {
+  private boolean removed(List<Vector3d> path, double baseRadius, double length) {
     PruneSettings prune = level.prune();
     // Every roll is drawn even when unused, so changing one prune setting never reshuffles the others.
     TreeRandom random = TreeRandom.forPath(request.seed(), request.pathId() + "#prune");
@@ -872,14 +1130,14 @@ public final class SpineBuilder {
     double downRoll = random.nextDouble();
     double interiorRoll = random.nextDouble();
     double groundRoll = random.nextDouble();
-    Vec3 start = path.get(0);
-    Vec3 direction = path.get(path.size() - 1).sub(start).normalized();
+    Vector3d start = path.get(0);
+    Vector3d direction = path.get(path.size() - 1).sub(start).normalized();
     if (generalRoll < prune.general()
             || upRoll < prune.up() * Math.max(0, direction.y())
             || downRoll < prune.down() * Math.max(0, -direction.y())) {
       return true;
     }
-    Vec3 outward = new Vec3(start.x() - BASE.x(), 0, start.z() - BASE.z()).normalized();
+    Vector3d outward = new Vector3d(start.x() - BASE.x(), 0, start.z() - BASE.z()).normalized();
     if (interiorRoll < prune.interior() * Math.max(0, -direction.dot(outward))) {
       return true;
     }
@@ -908,10 +1166,11 @@ public final class SpineBuilder {
    * @param budget     Work limit that stops runaway presets and allows cancelling.
    * @param axis       Center line of the trunks, used by the crown shape; null while trunks are built.
    * @param rootCount  Number of trunks on this tree.
+   * @param around     The tree's surroundings in a forest, whose crown limits bend and stop branches; null alone.
    */
   public record SpineRequest(SpeciesPreset preset, int levelIndex, BranchSampler parent, Placement placement,
                              double treeHeight, String pathId, ParamResolver resolver, long seed,
-                             GenerationBudget budget, TrunkAxis axis, int rootCount) {
+                             GenerationBudget budget, TrunkAxis axis, int rootCount, Surroundings around) {
   }
 
   /**
@@ -922,7 +1181,7 @@ public final class SpineBuilder {
    * @param heading  This tree's wind direction, or null for other force types.
    * @param gusts    This tree's gust pattern, or null for other force types.
    */
-  private record BoundForce(ForceSettings force, BoundParam response, Vec3 heading, ValueNoise3 gusts) {
+  private record BoundForce(ForceSettings force, BoundParam response, Vector3d heading, ValueNoise3 gusts) {
   }
 
   /**
@@ -952,11 +1211,11 @@ public final class SpineBuilder {
      *
      * @param s Fraction of the way along the branch, from 0 to 1.
      */
-    Vec3 at(double s) {
+    Vector3d at(double s) {
       double position = Math.clamp(s, 0, 1) * (count - 1);
       int lower = Math.min(count - 2, (int) position);
       double blend = smooth(position - lower);
-      return new Vec3(component(lower, 0, blend), component(lower, 1, blend), component(lower, 2, blend));
+      return new Vector3d(component(lower, 0, blend), component(lower, 1, blend), component(lower, 2, blend));
     }
 
     /**

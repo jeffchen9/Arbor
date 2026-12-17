@@ -21,7 +21,7 @@ package com.jeffch.arbor.foliage;
 import com.jeffch.arbor.math.Frame;
 import com.jeffch.arbor.math.TreeRandom;
 import com.jeffch.arbor.math.ValueNoise3;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.*;
 import com.jeffch.arbor.skeleton.*;
 
@@ -119,10 +119,10 @@ public final class DensityGenerator {
    * @param tangent Branch direction at the cluster.
    * @param size    The cluster's size factor.
    */
-  private static Vec3 leafOffset(LeafGenerator leaf, Vec3 radial, Vec3 tangent, double size) {
-    Vec3 direction = radial.lerp(Vec3.UP, leaf.skyInfluence());
-    Vec3 aboveBranch = Vec3.UP.sub(tangent.scale(tangent.y())).normalized();
-    if (!aboveBranch.equals(Vec3.ZERO)) {
+  private static Vector3d leafOffset(LeafGenerator leaf, Vector3d radial, Vector3d tangent, double size) {
+    Vector3d direction = radial.lerp(Vector3d.UP, leaf.skyInfluence());
+    Vector3d aboveBranch = Vector3d.UP.sub(tangent.scale(tangent.y())).normalized();
+    if (!aboveBranch.equals(Vector3d.ZERO)) {
       direction = direction.lerp(aboveBranch.scale(Math.signum(leaf.fold())), Math.abs(leaf.fold()));
     }
     direction = direction.lerp(tangent.scale(Math.signum(leaf.align())), Math.abs(leaf.align()));
@@ -140,7 +140,7 @@ public final class DensityGenerator {
    * @param size      Field's size in voxels along x, y and z.
    */
   private static void splat(Cluster cluster, double falloff, float[] remaining, int[] min, int[] size) {
-    Vec3 center = cluster.center();
+    Vector3d center = cluster.center();
     double reach = cluster.reach();
     // Only voxels in the cluster's bounding box, clipped to the field, can be touched.
     int fromX = Math.max(min[0], (int) Math.floor(center.x() - reach));
@@ -179,7 +179,7 @@ public final class DensityGenerator {
    * @param z    Offset z.
    * @param axis Unit axis.
    */
-  private static double axis(double x, double y, double z, Vec3 axis) {
+  private static double axis(double x, double y, double z, Vector3d axis) {
     return x * axis.x() + y * axis.y() + z * axis.z();
   }
 
@@ -249,19 +249,26 @@ public final class DensityGenerator {
     // combine the same way clusters do.
     float[] remaining = new float[(int) total];
     Arrays.fill(remaining, 1);
+    float[] strongest = new float[remaining.length];
+    byte[] owner = new byte[remaining.length];
     for (int g = 0; g < clusters.size(); g++) {
       if (!clusters.get(g).isEmpty()) {
         float[] density = generatorField(preset.leaves().get(g), g, clusters.get(g), min, size);
+        byte tag = (byte) Math.min(g + 1, 255);
         for (int i = 0; i < remaining.length; i++) {
           remaining[i] *= 1 - density[i];
+          if (density[i] > strongest[i]) {
+            strongest[i] = density[i];
+            owner[i] = tag;
+          }
         }
       }
     }
-    float[] data = new float[remaining.length];
-    for (int i = 0; i < data.length; i++) {
-      data[i] = Math.clamp(1 - remaining[i], 0, 1);
+    // Turned into the result in place: a second array this size would add 4 bytes per voxel at the 32 million cap.
+    for (int i = 0; i < remaining.length; i++) {
+      remaining[i] = Math.clamp(1 - remaining[i], 0, 1);
     }
-    return new DensityField(min, size, data);
+    return new DensityField(min, size, remaining, owner);
   }
 
   /**
@@ -274,8 +281,8 @@ public final class DensityGenerator {
     if (shapes.impliedRadius() <= 0 || radius <= 0 || shapes.impliedLeafStrength() <= 0) {
       return clusters;
     }
-    Vec3 side = new Vec3(1, 0, 0);
-    Vec3 other = Vec3.UP.cross(side);
+    Vector3d side = new Vector3d(1, 0, 0);
+    Vector3d other = Vector3d.UP.cross(side);
     for (Branch branch : skeleton.branches()) {
       if (!preset.levels().get(Math.min(branch.level(), preset.levels().size() - 1)).wood()) {
         continue;
@@ -289,10 +296,10 @@ public final class DensityGenerator {
           sinceLast += nodes.get(i).position().sub(nodes.get(i - 1).position()).length();
         }
         if (sinceLast >= scale) {
-          Vec3 tangent = nodes.get(Math.min(i + 1, nodes.size() - 1)).position()
+          Vector3d tangent = nodes.get(Math.min(i + 1, nodes.size() - 1)).position()
                   .sub(nodes.get(Math.max(i - 1, 0)).position()).normalized();
-          Vec3 center = nodes.get(i).position().add(leafOffset(preset.leaves().get(0), Vec3.ZERO, tangent, radius));
-          clusters.add(new Cluster(center, Vec3.UP, side, other, radius, radius, radius,
+          Vector3d center = nodes.get(i).position().add(leafOffset(preset.leaves().get(0), Vector3d.ZERO, tangent, radius));
+          clusters.add(new Cluster(center, Vector3d.UP, side, other, radius, radius, radius,
                   shapes.impliedLeafStrength()));
           sinceLast = 0;
         }
@@ -331,21 +338,21 @@ public final class DensityGenerator {
         // The long axis follows the branch, tilted toward the sky by sky influence. The other two axes are built
         // perpendicular to it from the branch frame, with fallbacks for when the branch points straight up.
         Frame frame = sampler.frame(t);
-        Vec3 stretch = frame.tangent().lerp(Vec3.UP, leaf.skyInfluence()).normalized();
-        if (stretch.equals(Vec3.ZERO)) {
-          stretch = Vec3.UP;
+        Vector3d stretch = frame.tangent().lerp(Vector3d.UP, leaf.skyInfluence()).normalized();
+        if (stretch.equals(Vector3d.ZERO)) {
+          stretch = Vector3d.UP;
         }
-        Vec3 normal = frame.normal().sub(stretch.scale(frame.normal().dot(stretch))).normalized();
-        if (normal.equals(Vec3.ZERO)) {
-          normal = new Vec3(1, 0, 0).sub(stretch.scale(stretch.x())).normalized();
-          if (normal.equals(Vec3.ZERO)) {
-            normal = new Vec3(0, 0, 1);
+        Vector3d normal = frame.normal().sub(stretch.scale(frame.normal().dot(stretch))).normalized();
+        if (normal.equals(Vector3d.ZERO)) {
+          normal = new Vector3d(1, 0, 0).sub(stretch.scale(stretch.x())).normalized();
+          if (normal.equals(Vector3d.ZERO)) {
+            normal = new Vector3d(0, 0, 1);
           }
         }
         // The side of the branch this cluster sits on, set by the placement's roll around the branch.
         double roll = StrictMath.toRadians(placement.rollDeg());
-        Vec3 radial = frame.normal().scale(StrictMath.cos(roll)).add(frame.binormal().scale(StrictMath.sin(roll)));
-        Vec3 center = sampler.point(t).add(leafOffset(leaf, radial, frame.tangent(), size));
+        Vector3d radial = frame.normal().scale(StrictMath.cos(roll)).add(frame.binormal().scale(StrictMath.sin(roll)));
+        Vector3d center = sampler.point(t).add(leafOffset(leaf, radial, frame.tangent(), size));
         Cluster cluster = new Cluster(center, stretch, normal, stretch.cross(normal).normalized(),
                 size * leaf.scaleY() * leaf.elongation(), size * leaf.scaleX(), size * leaf.scaleZ(), strength);
         if (!(cluster.reach() <= MAX_AXIS)) {
@@ -393,7 +400,7 @@ public final class DensityGenerator {
           }
           double worldX = min[0] + x + 0.5;
           if (envelope != null) {
-            value *= envelope.softFactor(axis.recenter(new Vec3(worldX, worldY, worldZ)), skeleton.treeHeight(),
+            value *= envelope.softFactor(axis.recenter(new Vector3d(worldX, worldY, worldZ)), skeleton.treeHeight(),
                     leaf.envelopeEdge(), scale);
           }
           if (value > 0 && leaf.noiseStrength() > 0) {
@@ -447,7 +454,7 @@ public final class DensityGenerator {
    * @param z   Local z.
    */
   private double radial(int[] min, int x, int y, int z) {
-    return CrownEnvelope.radialDistance(axis.recenter(new Vec3(min[0] + x + 0.5, min[1] + y + 0.5, min[2] + z + 0.5)));
+    return CrownEnvelope.radialDistance(axis.recenter(new Vector3d(min[0] + x + 0.5, min[1] + y + 0.5, min[2] + z + 0.5)));
   }
 
   /**
@@ -470,7 +477,7 @@ public final class DensityGenerator {
    * @param binormalRadius Radius in blocks along the binormal axis.
    * @param strength       Density at the center, from 0 to 1.
    */
-  private record Cluster(Vec3 center, Vec3 stretch, Vec3 normal, Vec3 binormal,
+  private record Cluster(Vector3d center, Vector3d stretch, Vector3d normal, Vector3d binormal,
                          double stretchRadius, double normalRadius, double binormalRadius, double strength) {
     /**
      * The largest radius, which bounds the cluster in every direction.

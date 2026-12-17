@@ -34,6 +34,10 @@ import java.util.*;
  */
 final class TextureAtlas {
   static final int TILE = 16;
+  /**
+   * Mipmap levels below the full atlas; a 16 pixel tile reaches one pixel at level 4.
+   */
+  static final int MIP_LEVELS = 4;
 
   private final int cols;
   private final int size;
@@ -142,6 +146,86 @@ final class TextureAtlas {
     return pixels;
   }
 
+
+  /**
+   * Smaller copies of the atlas for mipmapping, level 1 first, each tile shrunk on its own: a tile's edge never mixes
+   * with its neighbour, which a shrunk atlas would do. Colors are weighted by alpha so see-through texels do not
+   * darken the rest. The last level has one pixel per tile.
+   *
+   * @return RGBA bytes of levels 1 to {@link #MIP_LEVELS}, level n being {@code size() >> n} pixels wide.
+   */
+  byte[][] mipmaps() {
+    byte[][] levels = new byte[MIP_LEVELS][];
+    byte[] source = new byte[size * size * 4];
+    pixels.get(0, source);
+    int width = size;
+    for (int level = 0; level < MIP_LEVELS; level++) {
+      int half = width / 2;
+      byte[] next = new byte[half * half * 4];
+      for (int y = 0; y < half; y++) {
+        for (int x = 0; x < half; x++) {
+          int alpha = 0;
+          int[] sum = new int[3];
+          for (int i = 0; i < 4; i++) {
+            int at = ((2 * y + i / 2) * width + 2 * x + i % 2) * 4;
+            int a = source[at + 3] & 0xFF;
+            alpha += a;
+            for (int c = 0; c < 3; c++) sum[c] += (source[at + c] & 0xFF) * a;
+          }
+          int out = (y * half + x) * 4;
+          for (int c = 0; c < 3; c++) next[out + c] = (byte) (alpha == 0 ? 0 : Math.round(sum[c] / (float) alpha));
+          next[out + 3] = (byte) Math.round(alpha / 4f);
+        }
+      }
+      keepCoverage(next, half, TILE >> (level + 1));
+      levels[level] = next;
+      source = next;
+      width = half;
+    }
+    return levels;
+  }
+
+  /**
+   * Scales each tile's alpha in one mip level so the share of pixels the cutout test keeps (alpha of at least a half)
+   * matches the full-size tile. Without it, shrinking turns leaves with holes into thin, ragged ones.
+   *
+   * @param level Pixels of the level, RGBA.
+   * @param width Width of the level in pixels.
+   * @param tile  Width of one tile in this level.
+   */
+  private void keepCoverage(byte[] level, int width, int tile) {
+    for (int t = 0; t < cols * cols; t++) {
+      int x0 = (t % cols) * tile, y0 = (t / cols) * tile;
+      int wanted = 0;
+      for (int i = 0; i < TILE * TILE; i++) {
+        int at = (((t / cols) * TILE + i / TILE) * size + (t % cols) * TILE + i % TILE) * 4 + 3;
+        if ((pixels.get(at) & 0xFF) >= 128) wanted++;
+      }
+      double goal = wanted / (double) (TILE * TILE);
+      if (goal == 0 || goal == 1) continue;
+      double low = 1, high = 8;
+      for (int step = 0; step < 12; step++) {
+        double scale = (low + high) / 2;
+        if (kept(level, width, x0, y0, tile, scale) < goal) low = scale; else high = scale;
+      }
+      for (int y = 0; y < tile; y++) {
+        for (int x = 0; x < tile; x++) {
+          int at = ((y0 + y) * width + x0 + x) * 4 + 3;
+          level[at] = (byte) Math.min(255, Math.round((level[at] & 0xFF) * high));
+        }
+      }
+    }
+  }
+
+  private static double kept(byte[] level, int width, int x0, int y0, int tile, double scale) {
+    int count = 0;
+    for (int y = 0; y < tile; y++) {
+      for (int x = 0; x < tile; x++) {
+        if ((level[((y0 + y) * width + x0 + x) * 4 + 3] & 0xFF) * scale >= 127.5) count++;
+      }
+    }
+    return count / (double) (tile * tile);
+  }
   /**
    * {u0, v0, u1, v1} for a texture id such as {@code block/oak_log}; magenta tile when unknown.
    *

@@ -26,10 +26,17 @@ import java.nio.file.Path;
  */
 public final class ViewerCli {
   public static final String USAGE =
-          "usage: arbor [view] [<design.json>] [--seed <n>] [--assets <folder>] [--lighting minecraft|realistic] | "
+          "usage: arbor [view] [<design.json>] [--seed <n>] [--assets <folder>] [--lighting minecraft|realistic] [<environment>] [--scene [<scene>]] | "
                   + "arbor view <design.json> --screenshot <file.png> [--views | --variations <2-9> | --compare <other.json>[" + java.io.File.pathSeparator + "<other.json>...] | --closeup <bottom,top,left,right> [--view front|side|three-quarter|top]] [--high-detail] [--wireframe] [--seed <n>] [--assets <folder>] "
-                  + "[--lighting minecraft|realistic] | "
-                  + com.jeffch.arbor.export.ExportOptions.USAGE + " | arbor mcp";
+                  + "[--leaf-view isolate|dim|colors [--leaf-levels <level>[,<level>...]] [--leaf-threshold <0-0.95>] [--leaf-opacity <0.05-6>]] [--lighting minecraft|realistic] [<environment>] | "
+                  + "arbor view <design.json> --screenshot <file.png> --scene [<scene>] [--wireframe] [--seed <n>] [--assets <folder>] [--lighting minecraft|realistic] [<environment>] | "
+                  + com.jeffch.arbor.export.ExportOptions.USAGE + " | " + com.jeffch.arbor.export.LibraryOptions.USAGE
+                  + " | arbor mcp; <environment> is any of "
+                  + ViewerState.ENVIRONMENT.stream().map(setting -> "[" + setting.option() + " <" + number(setting.min())
+                  + "-" + number(setting.max()) + ">]").collect(java.util.stream.Collectors.joining(" "))
+                  + "; <scene> is any of " + ViewerState.SCENE.stream().map(setting -> "[" + setting.option() + " <"
+                  + number(setting.min()) + "-" + number(setting.max()) + ">]").collect(java.util.stream.Collectors.joining(" "))
+                  + " [--scene-seed <n>]";
 
   private ViewerCli() {
   }
@@ -52,8 +59,31 @@ public final class ViewerCli {
     String view = null;
     boolean wireframe = false;
     java.util.List<Path> compare = java.util.List.of();
+    ViewerState.LeafView leafView = null;
+    java.util.List<String> leafLevels = java.util.List.of();
+    Double leafThreshold = null;
+    Double leafOpacity = null;
+    java.util.Map<String, Double> environment = new java.util.HashMap<>();
+    boolean scene = false;
+    java.util.Map<String, Double> sceneSettings = new java.util.HashMap<>();
+    Long sceneSeed = null;
     try {
       for (int i = 0; i < args.length; i++) {
+        String option = args[i];
+        ViewerState.Setting setting = ViewerState.ENVIRONMENT.stream()
+                .filter(candidate -> candidate.option().equals(option)).findFirst().orElse(null);
+        if (setting != null) {
+          environment.put(setting.option(), leafSetting(setting.option(), value(args, ++i),
+                  new double[]{setting.min(), setting.max()}));
+          continue;
+        }
+        ViewerState.Setting sceneSetting = ViewerState.SCENE.stream()
+                .filter(candidate -> candidate.option().equals(option)).findFirst().orElse(null);
+        if (sceneSetting != null) {
+          sceneSettings.put(sceneSetting.option(), leafSetting(sceneSetting.option(), value(args, ++i),
+                  new double[]{sceneSetting.min(), sceneSetting.max()}));
+          continue;
+        }
         switch (args[i]) {
           case "--seed" -> seed = Long.parseLong(value(args, ++i));
           case "--screenshot" -> screenshot = Path.of(value(args, ++i));
@@ -64,8 +94,16 @@ public final class ViewerCli {
           case "--closeup" -> closeup = closeup(value(args, ++i));
           case "--view" -> view = value(args, ++i);
           case "--wireframe" -> wireframe = true;
+          case "--scene" -> scene = true;
+          case "--scene-seed" -> sceneSeed = Long.parseLong(value(args, ++i));
           case "--compare" -> compare = java.util.Arrays.stream(value(args, ++i).split(java.util.regex.Pattern.quote(
                   java.io.File.pathSeparator))).map(Path::of).toList();
+          case "--leaf-view" -> leafView = ViewerOptions.leafView(value(args, ++i));
+          case "--leaf-levels" -> leafLevels = levels(value(args, ++i));
+          case "--leaf-threshold" -> leafThreshold = leafSetting("--leaf-threshold", value(args, ++i),
+                  ViewerOptions.LEAF_THRESHOLD);
+          case "--leaf-opacity" -> leafOpacity = leafSetting("--leaf-opacity", value(args, ++i),
+                  ViewerOptions.LEAF_OPACITY);
           case "--lighting" -> {
             String lighting = value(args, ++i);
             if (!lighting.equals("minecraft") && !lighting.equals("realistic")) {
@@ -92,11 +130,75 @@ public final class ViewerCli {
     boolean badCloseup = closeup != null && (screenshot == null || views || variations != 0)
             || view != null && (closeup == null || !ViewerOptions.VIEWS.contains(view));
     if (screenshot != null && preset == null || views && screenshot == null || badVariations || badDetail
-            || badCloseup || badCompare || wireframe && screenshot == null) {
+            || badCloseup || badCompare || wireframe && screenshot == null
+            || (leafView != null || !leafLevels.isEmpty() || leafThreshold != null || leafOpacity != null)
+            && screenshot == null) {
       throw new IllegalArgumentException(USAGE);
     }
+    if (leafView == null && (leafThreshold != null || leafOpacity != null)) {
+      throw new IllegalArgumentException("--leaf-threshold and --leaf-opacity need --leaf-view. " + USAGE);
+    }
+    if (leafView == null && !leafLevels.isEmpty()) {
+      throw new IllegalArgumentException("--leaf-levels needs --leaf-view. " + USAGE);
+    }
+    if (!scene && (!sceneSettings.isEmpty() || sceneSeed != null)) {
+      throw new IllegalArgumentException("--scene-* options need --scene. " + USAGE);
+    }
+    if (scene && (views || variations != 0 || !compare.isEmpty() || closeup != null || leafView != null)) {
+      throw new IllegalArgumentException("--scene cannot be used with --views, --variations, --compare, --closeup or "
+              + "--leaf-view. " + USAGE);
+    }
+    if (ViewerOptions.needsLevels(leafView) && leafLevels.isEmpty()) {
+      throw new IllegalArgumentException("--leaf-view " + ViewerOptions.LEAF_VIEWS.get(leafView.ordinal() - 1)
+              + " needs --leaf-levels. " + USAGE);
+    }
     return new ViewerOptions(preset, seed, screenshot, assets, realistic, views, variations, highDetail, closeup,
-            view == null ? 0 : ViewerOptions.VIEWS.indexOf(view), wireframe, compare);
+            view == null ? 0 : ViewerOptions.VIEWS.indexOf(view), wireframe, compare, leafView, leafLevels,
+            leafThreshold, leafOpacity, java.util.Map.copyOf(environment), scene,
+            java.util.Map.copyOf(sceneSettings), sceneSeed);
+  }
+
+  /**
+   * A range end as the usage shows it, without a needless ".0".
+   *
+   * @param value Range end.
+   */
+  private static String number(double value) {
+    return value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value);
+  }
+
+  /**
+   * A leaf cloud number, refused with the option's name and range when it is not a number in range.
+   *
+   * @param option The option.
+   * @param text   Its value.
+   * @param range  {low, high}, both allowed.
+   */
+  private static Double leafSetting(String option, String text, double[] range) {
+    double value;
+    try {
+      value = Double.parseDouble(text);
+    } catch (NumberFormatException e) {
+      value = Double.NaN;
+    }
+    try {
+      return ViewerOptions.leafSetting(option, value, range);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(e.getMessage() + ". " + USAGE);
+    }
+  }
+
+  /**
+   * The level names of --leaf-levels, each trimmed; none may be blank.
+   *
+   * @param text Comma separated level names.
+   */
+  private static java.util.List<String> levels(String text) {
+    java.util.List<String> names = java.util.Arrays.stream(text.split(",", -1)).map(String::strip).toList();
+    if (names.contains("")) {
+      throw new IllegalArgumentException("--leaf-levels: a level name is blank. " + USAGE);
+    }
+    return names;
   }
 
   /**

@@ -29,6 +29,7 @@ public final class DensityField {
   private final int[] min;
   private final int[] size;
   private final float[] data;
+  private final byte[] owner;
 
   /**
    * @param min  World position of the first voxel.
@@ -36,9 +37,29 @@ public final class DensityField {
    * @param data Density of each voxel, from 0 to 1.
    */
   DensityField(int[] min, int[] size, float[] data) {
+    this(min, size, data, new byte[0]);
+  }
+
+  /**
+   * @param min   World position of the first voxel.
+   * @param size  Voxels along x, y and z.
+   * @param data  Density of each voxel, from 0 to 1.
+   * @param owner The leaf generator that contributes most to each voxel, as its index plus 1 (0 for none), or empty
+   *              when unknown. Only a guide for viewers; it does not take part in equals.
+   */
+  DensityField(int[] min, int[] size, float[] data, byte[] owner) {
     this.min = min;
     this.size = size;
     this.data = data;
+    this.owner = owner;
+  }
+
+  /**
+   * Which leaf generator gives each voxel most of its density, as the generator's index plus 1 (0 for none), in the
+   * same order as {@link #data()}. Empty when not known. Generators past the 254th share the value 255.
+   */
+  public byte[] owners() {
+    return owner;
   }
 
   public static DensityField empty() {
@@ -76,6 +97,42 @@ public final class DensityField {
 
   public boolean isEmpty() {
     return data.length == 0;
+  }
+
+  /**
+   * A copy of this field with each voxel's density multiplied by a factor; empty voxels are skipped and this field
+   * is not changed.
+   *
+   * @param factor Multiplier for the voxel at a world position, from 0 to 1.
+   */
+  public DensityField scaled(VoxelFactor factor) {
+    float[] result = data.clone();
+    for (int z = 0; z < size[2]; z++) {
+      for (int y = 0; y < size[1]; y++) {
+        for (int x = 0; x < size[0]; x++) {
+          int index = x + size[0] * (y + size[1] * z);
+          if (result[index] > 0) {
+            result[index] = (float) (result[index] * factor.at(min[0] + x, min[1] + y, min[2] + z));
+          }
+        }
+      }
+    }
+    return new DensityField(min, size, result, owner);
+  }
+
+  /**
+   * A multiplier for one voxel.
+   */
+  @FunctionalInterface
+  public interface VoxelFactor {
+    /**
+     * The multiplier for a voxel.
+     *
+     * @param x World x.
+     * @param y World y.
+     * @param z World z.
+     */
+    double at(int x, int y, int z);
   }
 
   /**

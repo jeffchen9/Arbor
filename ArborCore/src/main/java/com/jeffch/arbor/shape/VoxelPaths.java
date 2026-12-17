@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.shape;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +36,7 @@ public final class VoxelPaths {
    * @param a Start point.
    * @param b End point.
    */
-  public static List<int[]> sixConnected(Vec3 a, Vec3 b) {
+  public static List<int[]> sixConnected(Vector3d a, Vector3d b) {
     int[] voxel = floor(a);
     int[] end = floor(b);
     double[] start = {a.x(), a.y(), a.z()};
@@ -79,7 +79,7 @@ public final class VoxelPaths {
    * @param a Start point.
    * @param b End point.
    */
-  public static List<int[]> line(Vec3 a, Vec3 b) {
+  public static List<int[]> line(Vector3d a, Vector3d b) {
     int[] from = floor(a);
     int[] to = floor(b);
     int steps = Math.max(Math.abs(to[0] - from[0]), Math.max(Math.abs(to[1] - from[1]), Math.abs(to[2] - from[2])));
@@ -95,7 +95,7 @@ public final class VoxelPaths {
     return path;
   }
 
-  private static int[] floor(Vec3 point) {
+  private static int[] floor(Vector3d point) {
     return new int[]{(int) Math.floor(point.x()), (int) Math.floor(point.y()), (int) Math.floor(point.z())};
   }
 }

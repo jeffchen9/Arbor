@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.preset;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 import java.util.*;
 
@@ -82,7 +82,7 @@ public final class SimpleAdjuster {
               force.wind()));
     }
     if (simple.windLean() > 0) {
-      forces.add(new ForceSettings(WIND_FORCE, ForceSettings.Type.WIND, new Vec3(1, 0, 0), Vec3.ZERO,
+      forces.add(new ForceSettings(WIND_FORCE, ForceSettings.Type.WIND, new Vector3d(1, 0, 0), Vector3d.ZERO,
               simple.windLean() * WIND_STRENGTH, 0,
               new ForceSettings.Wind(WIND_HEADING_VARIANCE, 0, WIND_GUST_SIZE, WIND_HEIGHT_POWER, 0)));
     }

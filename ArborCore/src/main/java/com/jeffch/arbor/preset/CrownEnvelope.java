@@ -19,7 +19,7 @@
 package com.jeffch.arbor.preset;
 
 import com.jeffch.arbor.math.ValueNoise3;
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 /**
  * A radial crown profile around the vertical line through the trunk base, optionally lumpy.
@@ -70,7 +70,7 @@ public record CrownEnvelope(double crownBase, Curve radius, boolean relative, do
    *
    * @param point Point to measure.
    */
-  public static double radialDistance(Vec3 point) {
+  public static double radialDistance(Vector3d point) {
     double dx = point.x() - AXIS;
     double dz = point.z() - AXIS;
     return StrictMath.sqrt(dx * dx + dz * dz);
@@ -83,7 +83,7 @@ public record CrownEnvelope(double crownBase, Curve radius, boolean relative, do
    * @param treeHeight Height of the tree.
    * @param sizeScale  The tree's overall size factor.
    */
-  public boolean contains(Vec3 point, double treeHeight, double sizeScale) {
+  public boolean contains(Vector3d point, double treeHeight, double sizeScale) {
     return contains(point, treeHeight, sizeScale, 1);
   }
 
@@ -96,7 +96,7 @@ public record CrownEnvelope(double crownBase, Curve radius, boolean relative, do
    * @param sizeScale  The tree's overall size factor.
    * @param reach      Share of the edge's distance from the center line the point may reach; 1 is the edge itself.
    */
-  public boolean contains(Vec3 point, double treeHeight, double sizeScale, double reach) {
+  public boolean contains(Vector3d point, double treeHeight, double sizeScale, double reach) {
     if (point.y() > treeHeight) {
       return false;
     }
@@ -111,7 +111,7 @@ public record CrownEnvelope(double crownBase, Curve radius, boolean relative, do
    * @param edge       Distance over which density fades in.
    * @param sizeScale  The tree's overall size factor.
    */
-  public double softFactor(Vec3 point, double treeHeight, double edge, double sizeScale) {
+  public double softFactor(Vector3d point, double treeHeight, double edge, double sizeScale) {
     double base = crownBase * sizeScale;
     if (point.y() < base || point.y() > treeHeight) {
       return 0;
@@ -155,7 +155,7 @@ public record CrownEnvelope(double crownBase, Curve radius, boolean relative, do
    * @param treeHeight Height of the tree.
    * @param sizeScale  The tree's overall size factor.
    */
-  public double edgeAt(Vec3 point, double treeHeight, double sizeScale) {
+  public double edgeAt(Vector3d point, double treeHeight, double sizeScale) {
     double smooth = radiusAt(point.y(), treeHeight, sizeScale);
     if (lumpiness <= 0) {
       return smooth;

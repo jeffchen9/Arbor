@@ -18,10 +18,12 @@
 
 package com.jeffch.arbor.viewer;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.pipeline.GeneratedTree;
 import com.jeffch.arbor.pipeline.TreeGenerator;
 import com.jeffch.arbor.preset.*;
+import com.jeffch.arbor.scene.Scene;
+import com.jeffch.arbor.scene.SceneGenerator;
 import com.jeffch.arbor.shape.ShapeClass;
 import com.jeffch.arbor.skeleton.Branch;
 import com.jeffch.arbor.skeleton.Node;
@@ -52,6 +54,7 @@ import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import java.util.prefs.Preferences;
 
 import static org.lwjgl.glfw.GLFW.*;
@@ -81,6 +84,10 @@ public final class ViewerApp {
   private static final int GL_FAILURE = 3;
   private static final long COMMAND_WAIT_MILLIS = 8;
   private static final int SPLIT_DIVIDER = 2;
+  /**
+   * Degrees above the horizon a forest scene is first seen from.
+   */
+  private static final float SCENE_PITCH = 35;
   /**
    * The settings pane's starting width: enough for the Tree, Voxelizer, Decorators and Export tabs in one row.
    */
@@ -113,9 +120,12 @@ public final class ViewerApp {
   private JFrame viewFrame;
   private boolean splitScreen;
   /**
-   * On one screen, whether the right pane holds Export rather than the settings.
+   * On one screen, what the right pane holds; in split screen, whether the Environment Preview replaces the pages.
    */
-  private boolean exportPane;
+  private enum RightPane {SETTINGS, EXPORT, ENVIRONMENT}
+
+  private RightPane rightPane = RightPane.SETTINGS;
+  private ButtonModel environmentModel;
   /**
    * Settings pages shown side by side in split screen.
    */
@@ -123,6 +133,7 @@ public final class ViewerApp {
   private List<ViewPanel.Legend> levelLegend = List.of();
   private ControlPanel panel;
   private PresetFiles files;
+  private final GestureWatch gestures = new GestureWatch(this::statusChanged);
   private volatile SettingsPanel settingsPanel;
   private PresetDocument document;
   private volatile String sourceName;
@@ -146,9 +157,34 @@ public final class ViewerApp {
    */
   private volatile double treeSize;
   private LineRenderer skeletonLines;
+  private GlowRenderer haloLines;
+  private int activeLevel = -1;
+  /**
+   * The leaf generators being edited, one bit each, which the density cloud brings out.
+   */
+  private int activeLeaves;
+  /**
+   * The branch levels, by name, that a screenshot's --leaf-levels outlines along with the open level.
+   */
+  private final Set<String> outlinedLevels;
   private LineRenderer voxelLines;
   private LineRenderer forceLines;
   private GroundRenderer groundRenderer;
+  private TerrainRenderer terrainRenderer;
+  private final SceneBuilder sceneBuilder = new SceneBuilder(SceneGenerator::generate);
+  private ScenePanel scenePanel;
+  /**
+   * Id of the scene build whose result is wanted, or 0 for none. Set on the Swing thread.
+   */
+  private volatile long sceneBuild;
+  /**
+   * The forest scene on show, or null when the single tree is. While a scene is on show, {@link #tree} is its forest.
+   */
+  private Scene scene;
+  /**
+   * The single tree, kept while a scene is on show; newer trees replace it.
+   */
+  private GeneratedTree singleTree;
   private ShadowMap shadowMap;
   private boolean shadowStale = true;
   private OcclusionVolume occlusion;
@@ -160,7 +196,7 @@ public final class ViewerApp {
   private ForceMarkers.Markers forceMarkers;
   private MeshRenderer meshes;
   private TexturedRenderer texturedRenderer;
-  private TexturedMesher texturedMesher;
+  private volatile TexturedMesher texturedMesher;
   private BlockCatalog blockCatalog;
   private String assetNotice;
   private String textureSource;
@@ -195,10 +231,72 @@ public final class ViewerApp {
     this.sourceName = sourceName;
     state = new ViewerState(options.seed());
     state.realisticLighting = options.realisticLighting();
+    state.setEnvironment(options.environment());
+    state.setScene(options.sceneSettings());
+    if (options.sceneSeed() != null) {
+      state.sceneSeed = options.sceneSeed();
+    }
     if (options.wireframe()) {
       state.mode = ViewerState.Mode.BRANCHES;
     }
+    outlinedLevels = Set.copyOf(options.leafLevels());
+    if (options.leafView() != null) {
+      state.showDensity = true;
+      state.leafView = options.leafView();
+      if (options.leafThreshold() != null) {
+        state.densityThreshold = options.leafThreshold().floatValue();
+      }
+      if (options.leafOpacity() != null) {
+        state.densityOpacity = options.leafOpacity().floatValue();
+      }
+      activeLeaves = leafMask(preset, options.leafLevels());
+      if (!options.wireframe()) {
+        // Leaf blocks, and the plants growing on them, would hide the cloud the leaves stand for; the wood blocks stay
+        // to place the leaves on the tree.
+        ViewerState.FOLIAGE.forEach(shape -> state.setVisible(shape, false));
+      }
+    }
     editorSeed = options.seed();
+  }
+
+  /**
+   * The leaf generators growing on the named branch levels, one bit each as the density cloud takes them.
+   *
+   * @param preset The tree design.
+   * @param levels Branch level names.
+   */
+  static int leafMask(SpeciesPreset preset, List<String> levels) {
+    int mask = 0;
+    for (int leaf = 0; leaf < Math.min(preset.leaves().size(), DensityRenderer.MAX_OWNERS); leaf++) {
+      if (levels.contains(preset.leaves().get(leaf).parent())) {
+        mask |= 1 << leaf;
+      }
+    }
+    return mask;
+  }
+
+  /**
+   * Why some of the named levels are not branch levels of the design, listing the ones it has, or null when all are.
+   *
+   * @param preset The tree design.
+   * @param levels Branch level names.
+   */
+  static String unknownLevels(SpeciesPreset preset, List<String> levels) {
+    List<String> known = preset.levels().stream().map(level -> level.name()).toList();
+    List<String> unknown = levels.stream().filter(name -> !known.contains(name)).toList();
+    return unknown.isEmpty() ? null : "no branch level named " + String.join(", ", unknown) + "; the levels are "
+            + String.join(", ", known);
+  }
+
+  /**
+   * The surroundings the command line's environment options describe, as the Environment tab would set them.
+   *
+   * @param options Command line options.
+   */
+  static Environment environment(ViewerOptions options) {
+    ViewerState state = new ViewerState(options.seed());
+    state.setEnvironment(options.environment());
+    return state.environment();
   }
 
   /**
@@ -213,16 +311,30 @@ public final class ViewerApp {
     boolean newTree = options.preset() == null;
     PresetDocument starting = newTree ? PresetFiles.newDocument() : null;
     SpeciesPreset preset = newTree ? starting.preset() : PresetLoader.load(options.preset());
+    String unknown = unknownLevels(preset, options.leafLevels());
+    if (unknown != null) {
+      throw new PresetException(options.preset() + ": --leaf-levels: " + unknown);
+    }
+    // A scene grows the design as written: its settings carry the wind, sun and slope.
+    SpeciesPreset design = preset;
+    // The tree as the --wind, --sun and --slope options bend it, its force markers and ground included.
+    preset = environment(options).applyTo(preset);
     GeneratedTree tree = TreeGenerator.generate(preset, options.seed());
     String source = newTree ? starting.displayName() : options.preset().getFileName().toString();
     ViewerApp app = new ViewerApp(options, tree, preset, starting, source);
     try {
       app.open();
+      if (options.scene() && options.screenshot() != null) {
+        app.buildSceneNow(design);
+      }
       if (options.screenshot() != null) {
         app.renderScreenshot();
         out.println("wrote " + options.screenshot());
       } else {
         app.startInteractive(err);
+        if (options.scene()) {
+          SwingUtilities.invokeLater(app.scenePanel::startView);
+        }
         app.loop();
       }
       return 0;
@@ -328,10 +440,12 @@ public final class ViewerApp {
     axes.add(0, 0.003f, 0, 0, 0.003f, 1, 0.35f, 0.55f, 1f);
     axisLines.upload(axes);
     skeletonLines = new LineRenderer();
+    haloLines = new GlowRenderer();
     voxelLines = new LineRenderer();
     forceLines = new LineRenderer();
     envelopeLines = new LineRenderer();
     groundRenderer = new GroundRenderer();
+    terrainRenderer = new TerrainRenderer();
     meshes = new MeshRenderer();
     density = new DensityRenderer();
     occlusion = new OcclusionVolume();
@@ -375,6 +489,7 @@ public final class ViewerApp {
       BlockModels models = new BlockModels(folder);
       BlockCatalog catalog = new BlockCatalog(models.blockNames(), models.crossedPlants());
       TexturedMesher mesher = new TexturedMesher(models, atlas, new TintColors(textures.resolve("colormap")));
+      mesher.setPlantOffsets(state.blockOffsets);
       renderer = new TexturedRenderer(atlas);
       TexturedMesher.Result first = mesher.mesh(tree.shapes(), tree.blocks());
       closeQuietly(texturedRenderer);
@@ -541,23 +656,26 @@ public final class ViewerApp {
   private void attachSettings(SettingsPanel.Context context) {
     settingsHolder.removeAll();
     Preferences preferences = Preferences.userNodeForPackage(ViewerApp.class);
-    SettingsPanel settings = new SettingsPanel(document, this::requestGeneration, this::statusChanged, files::startFrom,
+    SettingsPanel settings = new SettingsPanel(document, this::designChanged, this::statusChanged, files::startFrom,
             preferences.getBoolean(SIMPLE_VIEW_KEY, true),
             simple -> preferences.putBoolean(SIMPLE_VIEW_KEY, simple));
     settings.showContext(context);
+    settings.showEnvironment(ScenePanel.page(new EnvironmentPanel(state, () -> {
+      designChanged();
+      settings.environmentChanged();
+    }), scenePanel), state::environment);
     settings.onTreeSize(() -> treeSize);
+    settings.onLevelShown(level -> redrawAfter(() -> {
+      activeLevel = level;
+      uploadHalo();
+    }));
+    settings.onLeavesShown(mask -> redrawAfter(() -> activeLeaves = mask));
     settings.onProfileShown(points -> redrawAfter(() -> {
       editingProfile = points;
       uploadEnvelope();
     }));
-    if (splitScreen) {
-      settings.showPages(shownPages);
-    } else if (exportPane) {
-      settings.showExport();
-    } else {
-      settings.showPages(null);
-    }
     settingsPanel = settings;
+    fillRightPane();
     settingsHolder.add(settings, BorderLayout.CENTER);
     settingsHolder.revalidate();
     settingsHolder.repaint();
@@ -575,7 +693,9 @@ public final class ViewerApp {
     watchCurrentFile();
     statusChanged();
     commands.add(() -> frameNextTree = true);
-    requestGeneration();
+    designChanged();
+    // A scene made from the old design must not stay on screen under the new one.
+    scenePanel.leave();
   }
 
   /**
@@ -584,6 +704,10 @@ public final class ViewerApp {
   private void statusChanged() {
     if (files == null || frame == null) {
       return;
+    }
+    // A drag is one undo step, so nothing is recorded until the button is up.
+    if (!gestures.held()) {
+      document.commit();
     }
     files.update();
     frame.setTitle((document.dirty() ? "*" : "") + sourceName + " - Arbor");
@@ -620,6 +744,20 @@ public final class ViewerApp {
    */
   void revertPreset() {
     settingsPanel.revert();
+  }
+
+  /**
+   * Takes back the newest change to the design.
+   */
+  void undo() {
+    settingsPanel.undo();
+  }
+
+  /**
+   * Makes the change that was last undone again.
+   */
+  void redo() {
+    settingsPanel.redo();
   }
 
   /**
@@ -704,12 +842,19 @@ public final class ViewerApp {
     frame.setIconImages(com.formdev.flatlaf.extras.FlatSVGUtils.createWindowIconImages("/icons/arbor.svg"));
     frame.setLayout(new BorderLayout());
     files = new PresetFiles(frame, this);
+    // The design named on the command line was opened too.
+    if (document.file() != null) {
+      files.remember(document.file());
+    }
+    Toolkit.getDefaultToolkit().addAWTEventListener(gestures, AWTEvent.MOUSE_EVENT_MASK);
     settingsHolder.setPreferredSize(new Dimension(SETTINGS_WIDTH, DEFAULT_HEIGHT));
     // Narrow enough for half a laptop screen; the tabs wrap and the rows inside wrap or shrink.
     settingsHolder.setMinimumSize(new Dimension(SETTINGS_MIN_WIDTH, 0));
     Preferences preferences = Preferences.userNodeForPackage(ViewerApp.class);
     String pages = preferences.get(SHOWN_PAGES_KEY, String.join(",", SettingsPanel.PAGES));
     shownPages.addAll(pages.isEmpty() ? List.of() : List.of(pages.split(",")));
+    // Made once, so a scene on show and one being built outlast a switch to another design.
+    scenePanel = new ScenePanel(state, sceneActions());
     attachSettings(context);
     JMenuBar menuBar = files.menuBar();
     // Made here, after the theme, so it looks like the File menu.
@@ -762,9 +907,31 @@ public final class ViewerApp {
       viewMenu.add(item);
     }
     viewMenu.addSeparator();
+    JCheckBoxMenuItem offsets = new JCheckBoxMenuItem("Block Offsets", state.blockOffsets);
+    offsets.setToolTipText("Shift plants a little off their block centre, by block position, as Minecraft does");
+    offsets.addActionListener(event -> {
+      boolean on = offsets.isSelected();
+      state.blockOffsets = on;
+      commands.add(() -> remeshPlants(on));
+    });
+    viewMenu.add(offsets);
+    viewMenu.addSeparator();
     if (split) {
       List<JComponent> buttons = new ArrayList<>();
+      // The Environment Preview is a pane of its own: it takes the pages' place rather than sitting beside them.
+      environmentModel = new JToggleButton.ToggleButtonModel();
+      environmentModel.setSelected(rightPane == RightPane.ENVIRONMENT);
+      environmentModel.addItemListener(event -> {
+        rightPane = environmentModel.isSelected() ? RightPane.ENVIRONMENT : RightPane.SETTINGS;
+        fillRightPane();
+      });
       for (String page : SettingsPanel.PAGES) {
+        if (page.equals("Environment")) {
+          buttons.add(new UiParts.EdgeButton(SettingsPanel.ENVIRONMENT_PREVIEW,
+                  new FlatSVGIcon("icons/page-environment.svg"), true, environmentModel));
+          viewMenu.add(menuToggle("Show " + SettingsPanel.ENVIRONMENT_PREVIEW, environmentModel, 0));
+          continue;
+        }
         ButtonModel shown = new JToggleButton.ToggleButtonModel();
         shown.setSelected(shownPages.contains(page));
         shown.addItemListener(event -> showPage(page, shown.isSelected()));
@@ -775,7 +942,7 @@ public final class ViewerApp {
       content.add(controls, BorderLayout.WEST);
       content.add(settingsHolder, BorderLayout.CENTER);
       content.add(edgeStrip(false, buttons.toArray(JComponent[]::new)), BorderLayout.EAST);
-      settingsPanel.showPages(shownPages);
+      fillRightPane();
       openViewWindow();
     } else {
       closeViewWindow();
@@ -786,34 +953,38 @@ public final class ViewerApp {
       // Each side panel folds away with a button on its window edge, as tool windows do in IntelliJ, so a narrow
       // window can still show the tree.
       ButtonModel showControls = UiParts.sideModel(inner, true, controls.getPreferredSize().width);
-      // The right pane holds the settings or Export, one at a time, as tool windows sharing an edge do in IntelliJ:
+      // The right pane holds the settings, Export or the Environment Preview, one at a time, as tool windows sharing an edge do in IntelliJ:
       // a button opens its pane in place of the other, and clicking the lit one closes the pane.
       ButtonModel rightOpen = UiParts.sideModel(outer, false, SETTINGS_WIDTH);
       ButtonModel showSettings = new JToggleButton.ToggleButtonModel();
       ButtonModel showExport = new JToggleButton.ToggleButtonModel();
+      ButtonModel showEnvironment = new JToggleButton.ToggleButtonModel();
       Runnable lightUp = () -> {
-        showSettings.setSelected(rightOpen.isSelected() && !exportPane);
-        showExport.setSelected(rightOpen.isSelected() && exportPane);
+        showSettings.setSelected(rightOpen.isSelected() && rightPane == RightPane.SETTINGS);
+        showExport.setSelected(rightOpen.isSelected() && rightPane == RightPane.EXPORT);
+        showEnvironment.setSelected(rightOpen.isSelected() && rightPane == RightPane.ENVIRONMENT);
       };
       rightOpen.addItemListener(event -> lightUp.run());
-      showSettings.addActionListener(event -> showRight(rightOpen, false, showSettings.isSelected(), lightUp));
-      showExport.addActionListener(event -> showRight(rightOpen, true, showExport.isSelected(), lightUp));
+      showSettings.addActionListener(
+              event -> showRight(rightOpen, RightPane.SETTINGS, showSettings.isSelected(), lightUp));
+      showExport.addActionListener(event -> showRight(rightOpen, RightPane.EXPORT, showExport.isSelected(), lightUp));
+      showEnvironment.addActionListener(
+              event -> showRight(rightOpen, RightPane.ENVIRONMENT, showEnvironment.isSelected(), lightUp));
       lightUp.run();
       viewMenu.add(menuToggle("Show Controls", showControls, KeyEvent.VK_OPEN_BRACKET));
       viewMenu.add(menuToggle("Show Settings", showSettings, KeyEvent.VK_CLOSE_BRACKET));
       viewMenu.add(menuToggle("Show Export", showExport, 0));
+      viewMenu.add(menuToggle("Show " + SettingsPanel.ENVIRONMENT_PREVIEW, showEnvironment, 0));
       content.add(edgeStrip(true, new UiParts.EdgeButton("Controls", new FlatSVGIcon("icons/controls.svg"), false,
               showControls)), BorderLayout.WEST);
       content.add(outer, BorderLayout.CENTER);
       content.add(edgeStrip(false,
               new UiParts.EdgeButton("Settings", new FlatSVGIcon("icons/settings.svg"), true, showSettings),
-              new UiParts.EdgeButton("Export", new FlatSVGIcon("icons/page-export.svg"), true, showExport)),
+              new UiParts.EdgeButton("Export", new FlatSVGIcon("icons/page-export.svg"), true, showExport),
+              new UiParts.EdgeButton(SettingsPanel.ENVIRONMENT_PREVIEW, new FlatSVGIcon("icons/page-environment.svg"),
+                      true, showEnvironment)),
               BorderLayout.EAST);
-      if (exportPane) {
-        settingsPanel.showExport();
-      } else {
-        settingsPanel.showPages(null);
-      }
+      fillRightPane();
       SwingUtilities.invokeLater(() -> {
         // Once laid out: the settings get their starting width and the controls column keeps its own, and the view
         // takes the rest. Left to the split panes, the settings got only what was left over.
@@ -832,21 +1003,36 @@ public final class ViewerApp {
   }
 
   /**
-   * On one screen: opens the right pane on the settings or on Export, or closes it.
+   * Puts whatever the right pane is on into the settings panel. Showing anything but the Environment Preview takes a
+   * sample scene down, back to the single tree.
+   */
+  private void fillRightPane() {
+    if (rightPane == RightPane.ENVIRONMENT) {
+      settingsPanel.showEnvironmentPreview();
+      return;
+    }
+    scenePanel.leave();
+    if (splitScreen) {
+      settingsPanel.showPages(shownPages);
+    } else if (rightPane == RightPane.EXPORT) {
+      settingsPanel.showExport();
+    } else {
+      settingsPanel.showPages(null);
+    }
+  }
+
+  /**
+   * On one screen: opens the right pane on the settings, Export or the Environment Preview, or closes it.
    *
    * @param rightOpen Whether the right pane is open.
-   * @param export    Export rather than the settings.
+   * @param pane      What to show.
    * @param open      Whether to open it on that, or else close the pane.
    * @param lightUp   Lights the edge button of whatever shows.
    */
-  private void showRight(ButtonModel rightOpen, boolean export, boolean open, Runnable lightUp) {
+  private void showRight(ButtonModel rightOpen, RightPane pane, boolean open, Runnable lightUp) {
     if (open) {
-      exportPane = export;
-      if (export) {
-        settingsPanel.showExport();
-      } else {
-        settingsPanel.showPages(null);
-      }
+      rightPane = pane;
+      fillRightPane();
     }
     rightOpen.setSelected(open);
     lightUp.run();
@@ -865,7 +1051,12 @@ public final class ViewerApp {
       shownPages.remove(page);
     }
     Preferences.userNodeForPackage(ViewerApp.class).put(SHOWN_PAGES_KEY, String.join(",", shownPages));
-    settingsPanel.showPages(shownPages);
+    // Choosing a page leaves the Environment Preview, which fills the pane again.
+    if (environmentModel != null && environmentModel.isSelected()) {
+      environmentModel.setSelected(false);
+    } else {
+      fillRightPane();
+    }
   }
 
   /**
@@ -971,7 +1162,7 @@ public final class ViewerApp {
   private void presetFileChanged() {
     if (document.reloadFromDisk()) {
       settingsPanel.reloaded();
-      requestGeneration();
+      designChanged();
     } else {
       settingsPanel.refresh();
     }
@@ -1007,7 +1198,7 @@ public final class ViewerApp {
               shade, shade, shade);
     }
     if (!ground.flat()) {
-      Vec3 normal = ground.normal().normalized().scale(Math.max(4, extent * 0.3));
+      Vector3d normal = ground.normal().normalized().scale(Math.max(4, extent * 0.3));
       grid.add(0.5f, 0, 0.5f, 0.5f + (float) normal.x(), (float) normal.y(), 0.5f + (float) normal.z(),
               1f, 0.55f, 0.85f);
     }
@@ -1017,7 +1208,10 @@ public final class ViewerApp {
 
     forceMarkers = ForceMarkers.build(preset.forceList(), tree.seed(), bounds.min, bounds.max);
     forceLines.upload(forceMarkers.lines());
-    uploadEnvelope();
+    if (scene == null) {
+      // The cage and the tree size are the single tree's; a forest has neither.
+      uploadEnvelope();
+    }
 
     LineRenderer.Lines branches = new LineRenderer.Lines();
     TreeMap<Integer, ViewPanel.Legend> legend = new TreeMap<>();
@@ -1025,13 +1219,14 @@ public final class ViewerApp {
       float[] color = LEVEL_COLORS[branch.level() % LEVEL_COLORS.length];
       legend.putIfAbsent(branch.level(), new ViewPanel.Legend(branch.level(), branch.levelName(), color));
       for (int i = 1; i < branch.nodes().size(); i++) {
-        Vec3 a = branch.nodes().get(i - 1).position();
-        Vec3 b = branch.nodes().get(i).position();
+        Vector3d a = branch.nodes().get(i - 1).position();
+        Vector3d b = branch.nodes().get(i).position();
         branches.add((float) a.x(), (float) a.y(), (float) a.z(), (float) b.x(), (float) b.y(), (float) b.z(),
                 color[0], color[1], color[2]);
       }
     }
     skeletonLines.upload(branches);
+    uploadHalo();
     levelLegend = List.copyOf(legend.values());
     meshes.upload(mesh);
     texturedMesh = textured;
@@ -1039,6 +1234,14 @@ public final class ViewerApp {
       texturedRenderer.upload(textured.meshes());
     }
     density.upload(tree.density());
+    // Each leaf generator takes the color of the branch level it grows on, so leaves and branches read as a pair.
+    List<float[]> leafColors = new ArrayList<>();
+    for (var leaves : preset.leaves()) {
+      int level = IntStream.range(0, preset.levels().size())
+              .filter(i -> preset.levels().get(i).name().equals(leaves.parent())).findFirst().orElse(0);
+      leafColors.add(LEVEL_COLORS[level % LEVEL_COLORS.length]);
+    }
+    density.setOwnerColors(leafColors);
     leafVoxels = 0;
     for (float value : tree.density().data()) {
       if (value > 0) {
@@ -1077,7 +1280,7 @@ public final class ViewerApp {
     }
     if (shadowStale) {
       shadowStale = false;
-      Bounds bounds = Bounds.of(tree);
+      Bounds bounds = scene != null ? sceneBounds() : Bounds.of(tree);
       shadowMap.render(bounds.min, bounds.max, depth -> {
         if (state.drawsShapes() && state.useTextures && texturedMesh != null) {
           texturedRenderer.drawDepth(depth, state);
@@ -1106,7 +1309,12 @@ public final class ViewerApp {
    * Fits the tree, and its sun and wind markers when they are shown.
    */
   private void frameTree() {
-    if (state.showForces && forceMarkers != null) {
+    if (scene != null) {
+      // The whole ground from a little higher, so the trees stand apart.
+      Bounds bounds = sceneBounds();
+      camera.frame(bounds.min, bounds.max);
+      camera.turnTo(camera.yaw(), SCENE_PITCH);
+    } else if (state.showForces && forceMarkers != null) {
       camera.frame(forceMarkers.min(), forceMarkers.max());
     } else {
       Bounds bounds = Bounds.of(tree);
@@ -1233,16 +1441,20 @@ public final class ViewerApp {
    */
   private void renderVariations() {
     List<GeneratedTree> trees = new ArrayList<>(List.of(tree));
+    List<SpeciesPreset> designs = new ArrayList<>(List.of(preset));
     List<String> labels = new ArrayList<>(List.of(options.compare().isEmpty() ? "Seed " + tree.seed() : preset.name()));
     for (int i = 1; i < options.variations(); i++) {
       trees.add(TreeGenerator.generate(preset, options.seed() + i));
+      designs.add(preset);
       labels.add("Seed " + (options.seed() + i));
     }
     for (Path other : options.compare()) {
-      SpeciesPreset design = PresetLoader.load(other);
+      SpeciesPreset design = environment(options).applyTo(PresetLoader.load(other));
       trees.add(TreeGenerator.generate(design, options.seed()));
+      designs.add(design);
       labels.add(design.name());
     }
+    SpeciesPreset first = preset;
     Bounds all = Bounds.of(trees.get(0));
     for (GeneratedTree other : trees) {
       Bounds bounds = Bounds.of(other);
@@ -1254,8 +1466,13 @@ public final class ViewerApp {
     camera.frame(all.min, all.max);
     camera.turnTo(0, 0);
     List<BufferedImage> tiles = new ArrayList<>();
-    for (GeneratedTree variation : trees) {
-      tree = variation;
+    for (int i = 0; i < trees.size(); i++) {
+      tree = trees.get(i);
+      // Each design's own leaves: its leaf tints and which of them grow on the --leaf-levels.
+      preset = designs.get(i);
+      if (options.leafView() != null) {
+        activeLeaves = leafMask(preset, options.leafLevels());
+      }
       uploadTree(ShapeMesher.mesh(tree.shapes()),
               texturedMesher == null ? null : texturedMesher.mesh(tree.shapes(), tree.blocks()));
       shadowStale = true;
@@ -1263,6 +1480,7 @@ public final class ViewerApp {
       renderScene(DEFAULT_WIDTH / sheetDivisor(), DEFAULT_HEIGHT / sheetDivisor());
       tiles.add(Screenshot.image(target.readPixels(), target.width(), target.height()));
     }
+    preset = first;
     Screenshot.write(options.screenshot(), keyed(Screenshot.sheet(Screenshot.cropToContent(tiles, CROP_MARGIN), labels),
             false));
   }
@@ -1299,6 +1517,20 @@ public final class ViewerApp {
     }
   }
 
+
+  /**
+   * Meshes the tree or scene on show again after plants are shifted or put back. Runs on the render thread.
+   *
+   * @param on Whether plants are shifted.
+   */
+  private void remeshPlants(boolean on) {
+    if (texturedMesher == null || tree == null) {
+      return;
+    }
+    texturedMesher.setPlantOffsets(on);
+    uploadTree(ShapeMesher.mesh(tree.shapes()), texturedMesher.mesh(tree.shapes(), tree.blocks(), shownOccluders()));
+    frameStale = true;
+  }
   /**
    * Rebuilds the textured mesh when solid blocks or leaves are shown or hidden: its corner shading counts only the
    * blocks shown, so hidden leaves leave no dark patches on the wood. Runs on the render thread.
@@ -1307,8 +1539,7 @@ public final class ViewerApp {
     if (texturedMesher == null || tree == null || meshOccluders == null) {
       return;
     }
-    Set<ShapeClass> shown = EnumSet.noneOf(ShapeClass.class);
-    TexturedMesher.OCCLUDERS.stream().filter(state::isVisible).forEach(shown::add);
+    Set<ShapeClass> shown = shownOccluders();
     if (!shown.equals(meshOccluders)) {
       worker.useOccluders(shown);
       uploadTree(ShapeMesher.mesh(tree.shapes()), texturedMesher.mesh(tree.shapes(), tree.blocks(), shown));
@@ -1320,15 +1551,168 @@ public final class ViewerApp {
    * Called on the Swing thread.
    */
   private void requestGeneration() {
-    worker.request(document.preset(), editorSeed);
+    // The Environment tab bends the design for the preview only; the document keeps the design as written.
+    worker.request(state.environment().applyTo(document.preset()), editorSeed);
   }
 
   /**
-   * Shows the newest finished tree, or its error, and updates the stats and settings panels.
+   * After a change to the design or its environment: a new single tree, and a scene on show no longer matches. Called
+   * on the Swing thread.
+   */
+  private void designChanged() {
+    requestGeneration();
+    if (scenePanel != null) {
+      scenePanel.settingsChanged();
+    }
+  }
+
+  /**
+   * What the Sample scene buttons do. Called on the Swing thread.
+   */
+  private ScenePanel.Actions sceneActions() {
+    return new ScenePanel.Actions() {
+      @Override
+      public void view(com.jeffch.arbor.scene.SceneSettings settings) {
+        // Read here, on the Swing thread, before the build starts: the design as written, not as the environment
+        // bends the single tree, since the settings carry the wind, sun and slope.
+        SpeciesPreset design = document.preset();
+        sceneBuild = sceneBuilder.start(design, settings, texturedMesher, shownOccluders(),
+                trees -> SwingUtilities.invokeLater(() -> scenePanel.progress(trees)), ViewerApp.this::sceneBuilt);
+      }
+
+      @Override
+      public void cancel() {
+        sceneBuild = 0;
+        sceneBuilder.cancel();
+      }
+
+      @Override
+      public void back() {
+        redrawAfter(ViewerApp.this::leaveScene);
+      }
+    };
+  }
+
+  /**
+   * Takes a finished scene build: shows the scene, or tells the panel why it failed. Results of builds no longer
+   * wanted are dropped. Called on the build thread.
+   *
+   * @param result The finished build.
+   */
+  private void sceneBuilt(SceneBuilder.Result result) {
+    if (result.id() != sceneBuild) {
+      return;
+    }
+    if (result.error() != null) {
+      SwingUtilities.invokeLater(() -> scenePanel.failed(result.error()));
+    } else if (result.scene() != null) {
+      redrawAfter(() -> showScene(result));
+      SwingUtilities.invokeLater(() -> scenePanel.finished(result.scene().trees().size(), result.scene().nanos()));
+    }
+  }
+
+  /**
+   * Builds the scene the command line describes and shows it, for a screenshot.
+   *
+   * @param design The design as written.
+   */
+  private void buildSceneNow(SpeciesPreset design) {
+    SceneBuilder.Result result = sceneBuilder.build(0, design, state.sceneSettings(), texturedMesher,
+            shownOccluders(), trees -> {
+            }, () -> false);
+    if (result.scene() == null) {
+      throw new PresetException("cannot build the scene: " + result.error());
+    }
+    showScene(result);
+  }
+
+  /**
+   * Shows a forest scene in place of the single tree, which is kept for {@link #leaveScene}, and frames the whole
+   * scene. Runs on the render thread.
+   *
+   * @param result A finished scene build.
+   */
+  private void showScene(SceneBuilder.Result result) {
+    if (scene == null) {
+      singleTree = tree;
+    }
+    scene = result.scene();
+    tree = scene.forest();
+    terrainRenderer.upload(result.ground().flat());
+    float[] textured = result.ground().textured();
+    if (texturedRenderer != null) {
+      texturedRenderer.uploadGround(textured == null ? new float[0] : textured);
+    }
+    uploadTree(result.mesh(), result.textured());
+    frameTree();
+    sendStats();
+  }
+
+  /**
+   * Shows the single tree again, the newest one made while the scene was on show, and frames it. Runs on the render
+   * thread.
+   */
+  private void leaveScene() {
+    if (scene == null) {
+      return;
+    }
+    scene = null;
+    tree = singleTree;
+    singleTree = null;
+    frameNextTree = false;
+    uploadTree(ShapeMesher.mesh(tree.shapes()),
+            texturedMesher == null ? null : texturedMesher.mesh(tree.shapes(), tree.blocks(), shownOccluders()));
+    frameTree();
+    sendStats();
+  }
+
+  /**
+   * The shape classes shown whose blocks darken their neighbours in the textured mesh.
+   */
+  private Set<ShapeClass> shownOccluders() {
+    Set<ShapeClass> shown = EnumSet.noneOf(ShapeClass.class);
+    TexturedMesher.OCCLUDERS.stream().filter(state::isVisible).forEach(shown::add);
+    return shown;
+  }
+
+  /**
+   * The box holding the scene's trees and all of its ground.
+   */
+  private Bounds sceneBounds() {
+    Bounds bounds = Bounds.of(tree);
+    double[] range = scene.terrain().range();
+    int size = scene.terrain().size();
+    bounds.include(0, (float) Math.floor(range[0]) - 1 - TerrainBlocks.SKIRT, 0);
+    bounds.include(size, (float) range[1], size);
+    return bounds;
+  }
+
+  /**
+   * Updates the stats and settings panels for the tree on show, when the window is open.
+   */
+  private void sendStats() {
+    if (panel == null) {
+      return;
+    }
+    ControlPanel.Stats stats = stats();
+    SettingsPanel.Context context = panelContext();
+    SwingUtilities.invokeLater(() -> {
+      panel.showStats(stats);
+      settingsPanel.showContext(context);
+    });
+  }
+
+  /**
+   * Shows the newest finished tree, or its error, and updates the stats and settings panels. While a scene is on show,
+   * the tree is kept for when the single tree shows again.
    */
   private void applyGeneration() {
     worker.pollLatest().ifPresent(result -> {
-      if (result.isSuccess()) {
+      if (result.isSuccess() && scene != null) {
+        singleTree = result.tree();
+        preset = result.preset();
+        errorMessage = null;
+      } else if (result.isSuccess()) {
         tree = result.tree();
         preset = result.preset();
         errorMessage = null;
@@ -1403,7 +1787,11 @@ public final class ViewerApp {
       usePane(rightStart, Math.max(1, width - rightStart), height);
       drawBlocks(shadows, false, false);
       usePane(0, leftWidth, height);
-      drawGrid();
+      if (scene != null) {
+        drawSceneGround(null, null);
+      } else {
+        drawGrid();
+      }
       drawSkeleton();
       drawEnvelope();
       drawDensity();
@@ -1444,10 +1832,51 @@ public final class ViewerApp {
   }
 
   /**
+   * Outlines the open level's branches in white, so it is clear which level is being edited.
+   */
+  private void uploadHalo() {
+    haloLines.upload(halo(tree.skeleton().branches(),
+            branch -> branch.level() == activeLevel || outlinedLevels.contains(branch.levelName())));
+  }
+
+  /**
+   * The glow around one level: one glow box for each of its segments.
+   *
+   * @param branches Every branch of the tree.
+   * @param level    Level to glow, or -1 for none.
+   */
+  static GlowRenderer.Segments halo(List<Branch> branches, int level) {
+    return halo(branches, branch -> branch.level() == level);
+  }
+
+  /**
+   * The glow around the chosen branches: one glow box for each of their segments.
+   *
+   * @param branches Every branch of the tree.
+   * @param outlined Which branches to glow.
+   */
+  static GlowRenderer.Segments halo(List<Branch> branches, java.util.function.Predicate<Branch> outlined) {
+    GlowRenderer.Segments halo = new GlowRenderer.Segments();
+    for (Branch branch : branches) {
+      if (!outlined.test(branch)) {
+        continue;
+      }
+      for (int i = 1; i < branch.nodes().size(); i++) {
+        Vector3d a = branch.nodes().get(i - 1).position();
+        Vector3d b = branch.nodes().get(i).position();
+        halo.add((float) a.x(), (float) a.y(), (float) a.z(), (float) b.x(), (float) b.y(), (float) b.z());
+      }
+    }
+    return halo;
+  }
+
+  /**
    * Draws the branch lines on top of everything.
    */
   private void drawSkeleton() {
     glDisable(GL_DEPTH_TEST);
+    // A white outline for every level, so it reads as a highlight rather than another level colour.
+    haloLines.draw(viewProjection, 1f, 1f, 1f);
     skeletonLines.draw(viewProjection);
     glEnable(GL_DEPTH_TEST);
   }
@@ -1485,7 +1914,7 @@ public final class ViewerApp {
    * Draws the crown envelope's cage, when shown or while its radius is being edited, hidden behind the blocks.
    */
   private void drawEnvelope() {
-    if (state.showEnvelope || editingProfile != null) {
+    if (scene == null && (state.showEnvelope || editingProfile != null)) {
       envelopeLines.draw(viewProjection);
     }
   }
@@ -1494,7 +1923,7 @@ public final class ViewerApp {
    * Draws the force markers on top of everything, when shown.
    */
   private void drawForces() {
-    if (state.showForces) {
+    if (state.showForces && scene == null) {
       glDisable(GL_DEPTH_TEST);
       forceLines.draw(viewProjection);
       glEnable(GL_DEPTH_TEST);
@@ -1512,6 +1941,8 @@ public final class ViewerApp {
   private void drawBlocks(ShadowMap shadows, boolean withSkeleton, boolean withDensity) {
     if (!state.showGround) {
       // The screenshot sheets leave the ground out, so they can be cropped down to the tree.
+    } else if (scene != null) {
+      drawSceneGround(shadows, state.drawsShapes() ? currentOcclusion() : null);
     } else if (shadows != null) {
       groundRenderer.draw(viewProjection, shadows, currentOcclusion());
     } else {
@@ -1539,13 +1970,29 @@ public final class ViewerApp {
   }
 
   /**
+   * Draws the forest scene's block ground: textured when the textures are on and the ground was meshed with them,
+   * otherwise in plain colours.
+   *
+   * @param shadows   Shadow map, or null for Minecraft face shading.
+   * @param occlusion Occupancy for ambient occlusion, or null for none.
+   */
+  private void drawSceneGround(ShadowMap shadows, OcclusionVolume occlusion) {
+    if (state.useTextures && texturedRenderer != null && texturedRenderer.hasGround()) {
+      texturedRenderer.drawGround(viewProjection, shadows, occlusion);
+    } else {
+      terrainRenderer.draw(viewProjection, shadows, occlusion);
+    }
+  }
+
+  /**
    * Draws the leaf density cloud, when shown, hidden behind whatever is already drawn.
    */
   private void drawDensity() {
     if (state.showDensity && density.hasVolume()) {
       target.resolve();
       target.detachDepth();
-      density.render(view, projection, target.depthTexture(), state.densityThreshold, state.densityOpacity);
+      density.render(view, projection, target.depthTexture(), state.densityThreshold, state.densityOpacity,
+              state.leafView, activeLeaves);
       target.attachDepth();
     }
   }
@@ -1564,7 +2011,7 @@ public final class ViewerApp {
       glfwTerminate();
       return;
     }
-    for (AutoCloseable resource : new AutoCloseable[]{occlusion, shadowMap, groundRenderer, density, texturedRenderer, meshes, forceLines, envelopeLines, voxelLines, skeletonLines, sceneLines, axisLines, target}) {
+    for (AutoCloseable resource : new AutoCloseable[]{sceneBuilder, occlusion, shadowMap, groundRenderer, terrainRenderer, density, texturedRenderer, meshes, forceLines, envelopeLines, voxelLines, haloLines, skeletonLines, sceneLines, axisLines, target}) {
       closeQuietly(resource);
     }
     glfwDestroyWindow(window);
@@ -1588,7 +2035,7 @@ public final class ViewerApp {
       Bounds bounds = new Bounds();
       for (Branch branch : tree.skeleton().branches()) {
         for (Node node : branch.nodes()) {
-          Vec3 p = node.position();
+          Vector3d p = node.position();
           bounds.include((float) p.x(), (float) p.y(), (float) p.z());
         }
       }

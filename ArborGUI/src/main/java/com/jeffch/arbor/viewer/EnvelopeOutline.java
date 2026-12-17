@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.viewer;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.CrownEnvelope;
 import com.jeffch.arbor.skeleton.Skeleton;
 import com.jeffch.arbor.skeleton.TrunkAxis;
@@ -59,7 +59,7 @@ final class EnvelopeOutline {
     }
     TrunkAxis axis = TrunkAxis.ofTrunks(skeleton.branches());
     return segments(envelope, skeleton.treeHeight(), sizeScale, y -> {
-      Vec3 centred = axis.recenter(new Vec3(0, y, 0));
+      Vector3d centred = axis.recenter(new Vector3d(0, y, 0));
       return new double[]{-centred.x(), -centred.z()};
     });
   }
@@ -120,6 +120,6 @@ final class EnvelopeOutline {
    * The crown edge's distance from the trunk line at a height and angle, lumps included.
    */
   private static double edge(CrownEnvelope envelope, double y, double angle, double treeHeight, double sizeScale) {
-    return envelope.edgeAt(new Vec3(CENTER + Math.cos(angle), y, CENTER + Math.sin(angle)), treeHeight, sizeScale);
+    return envelope.edgeAt(new Vector3d(CENTER + Math.cos(angle), y, CENTER + Math.sin(angle)), treeHeight, sizeScale);
   }
 }

@@ -164,6 +164,24 @@ final class ControlPanel extends JPanel implements Scrollable {
     densityPane.setAlignmentX(Component.LEFT_ALIGNMENT);
     densityPane.add(slider("Threshold", 0, 0.95f, state.densityThreshold, (viewer, value) -> viewer.densityThreshold = value));
     densityPane.add(slider("Opacity", 0.05f, 6, state.densityOpacity, (viewer, value) -> viewer.densityOpacity = value));
+    // How the leaves of the level being edited stand out. One choice, like the view mode.
+    JPanel leafViews = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+    leafViews.setName("leafViews");
+    leafViews.setAlignmentX(Component.LEFT_ALIGNMENT);
+    ButtonGroup oneLeafView = new ButtonGroup();
+    String[][] leafViewTips = {{"NORMAL", "Normal", "Show every leaf the same"},
+            {"ISOLATE", "Isolate", "Show only the leaves of the level being edited"},
+            {"DIM", "Dim", "Fade the other leaves and tint the level's own"},
+            {"COLORS", "Colors", "Tint each leaf set like its branch level"}};
+    for (String[] entry : leafViewTips) {
+      ViewerState.LeafView choice = ViewerState.LeafView.valueOf(entry[0]);
+      JToggleButton button = UiParts.small(new JToggleButton(entry[1], choice == state.leafView));
+      button.setToolTipText(entry[2]);
+      button.addActionListener(event -> view.accept(viewer -> viewer.leafView = choice));
+      oneLeafView.add(button);
+      leafViews.add(button);
+    }
+    densityPane.add(UiParts.capped(leafViews));
     densityPane.setVisible(state.showDensity);
     density.addActionListener(event -> densityPane.setVisible(density.isSelected()));
     add(densityPane);

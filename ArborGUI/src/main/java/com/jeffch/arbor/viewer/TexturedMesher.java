@@ -52,10 +52,12 @@ public final class TexturedMesher {
           {{0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}},
           {{1, 0, 0}, {0, 0, 0}, {0, 1, 0}, {1, 1, 0}},
   };
+  private static final float[] NO_OFFSET = {0, 0};
   private static final float[][] CUBE_UVS = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
   private final BlockModels models;
   private final TextureAtlas atlas;
   private final TintColors tints;
+  private volatile boolean plantOffsets = true;
 
   /**
    * @param models Block models from the assets.
@@ -68,6 +70,15 @@ public final class TexturedMesher {
     this.tints = tints;
   }
 
+
+  /**
+   * Turns Minecraft's random sideways shift of plants on or off for the meshes built from now on.
+   *
+   * @param on Whether plants are shifted.
+   */
+  public void setPlantOffsets(boolean on) {
+    plantOffsets = on;
+  }
   /**
    * Hides faces between full blocks only, so hiding one class never reveals holes in another.
    *
@@ -92,6 +103,20 @@ public final class TexturedMesher {
     return isCube(grid.get(x + dx, y + dy, z + dz));
   }
 
+
+  /**
+   * Minecraft's random sideways shift of a plant, so grass and flowers do not stand in rows. It depends only on the
+   * block's column, so both halves of a tall plant move together. Within a quarter block either way.
+   *
+   * @param x Block x.
+   * @param z Block z.
+   * @return The shift along x and z, in blocks.
+   */
+  static float[] plantOffset(int x, int z) {
+    long first = (long) (x * 0x2FC20F) ^ (long) z * 0x6EBFFF5L;
+    long second = 0x285B825L * first * first + 0x0BL * first;
+    return new float[]{((second >> 16 & 0xF) / 15f - 0.5f) * 0.5f, ((second >> 24 & 0xF) / 15f - 0.5f) * 0.5f};
+  }
   /**
    * A log, wood or a decoration such as moss that fills its block.
    *
@@ -217,11 +242,15 @@ public final class TexturedMesher {
       String name = bareName(state);
       boolean cube = isCube(shape);
       boolean occluded = occludes(shape);
+      float[] offset = plantOffsets && shape instanceof Shape.Plant plant && plant.half() != PlantHalf.FULL
+              ? plantOffset(x, z)
+              : NO_OFFSET;
       for (ModelQuad quad : quads) {
         if (cube && quad.cull() != null && hidden(grid, x, y, z, quad.cull())) {
           continue;
         }
-        addQuad(buffer, x, y, z, quad, name, occluded ? cornerLight(grid, x, y, z, quad, darkening) : NO_OCCLUSION);
+        addQuad(buffer, x, y, z, offset[0], offset[1], quad, name,
+                occluded ? cornerLight(grid, x, y, z, quad, darkening) : NO_OCCLUSION);
       }
     });
     Map<ShapeClass, float[]> meshes = new EnumMap<>(ShapeClass.class);
@@ -240,7 +269,33 @@ public final class TexturedMesher {
    * @param blockName Block name, used for its tint.
    * @param light     Light at each corner.
    */
+  /**
+   * Textured block faces for a forest scene's ground: each face takes the grass block's or dirt's own quads on that
+   * side, so the grass top is tinted and its sides carry the tinted overlay.
+   *
+   * @param faces The visible faces, as from {@link TerrainBlocks#faces}.
+   * @return Vertex data, {@link #FLOATS_PER_VERTEX} floats per vertex.
+   */
+  public float[] terrain(List<TerrainBlocks.Face> faces) {
+    Buffer buffer = new Buffer();
+    List<ModelQuad> grass = models.quads("minecraft:grass_block[snowy=false]");
+    List<ModelQuad> dirt = models.quads("minecraft:dirt");
+    for (TerrainBlocks.Face face : faces) {
+      for (ModelQuad quad : face.grass() ? grass : dirt) {
+        if (quad.cull() == face.side()) {
+          addQuad(buffer, face.x(), face.y(), face.z(), quad, face.grass() ? "grass_block" : "dirt", NO_OCCLUSION);
+        }
+      }
+    }
+    return buffer.toArray();
+  }
+
   private void addQuad(Buffer out, int x, int y, int z, ModelQuad quad, String blockName, float[] light) {
+    addQuad(out, x, y, z, 0, 0, quad, blockName, light);
+  }
+
+  private void addQuad(Buffer out, int x, int y, int z, float offsetX, float offsetZ, ModelQuad quad,
+                       String blockName, float[] light) {
     float[] bounds = atlas.uvBounds(quad.texture());
     float[] tint = tints.color(blockName, quad.tintIndex());
     float[] normal = quad.shade() ? quad.normal() : ZERO_NORMAL;
@@ -250,8 +305,8 @@ public final class TexturedMesher {
       float u = bounds[0] + quad.uvs()[corner * 2] * (bounds[2] - bounds[0]);
       float v = bounds[1] + quad.uvs()[corner * 2 + 1] * (bounds[3] - bounds[1]);
       float[] lit = {tint[0] * light[corner], tint[1] * light[corner], tint[2] * light[corner]};
-      out.vertex(x + quad.positions()[corner * 3], y + quad.positions()[corner * 3 + 1],
-              z + quad.positions()[corner * 3 + 2], normal, u, v, lit);
+      out.vertex(x + offsetX + quad.positions()[corner * 3], y + quad.positions()[corner * 3 + 1],
+              z + offsetZ + quad.positions()[corner * 3 + 2], normal, u, v, lit);
     }
   }
 

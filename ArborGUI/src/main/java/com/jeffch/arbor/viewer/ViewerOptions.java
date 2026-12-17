@@ -37,10 +37,72 @@ import java.nio.file.Path;
  * @param wireframe         Whether a screenshot shows only the branch skeleton's lines instead of blocks.
  * @param compare           Other designs drawn after this one, side by side from the front on the same seed and
  *                          labelled with their names, or empty for none.
+ * @param leafView          How a screenshot's leaf density cloud shows the leaves of {@code leafLevels}, or null to
+ *                          leave the cloud out.
+ * @param leafLevels        Branch levels, by name, whose leaves the cloud brings out and whose branches the wireframe
+ *                          outlines, or empty for none.
+ * @param leafThreshold     Density below which the leaf cloud shows nothing, or null for the editor's default.
+ * @param leafOpacity       How opaque the leaf cloud is, or null for the editor's default.
+ * @param environment       Value of each environment option given, such as --wind, by option; the rest stay calm.
+ * @param scene             Whether to show a forest scene of the design instead of the single tree.
+ * @param sceneSettings     Value of each forest scene option given, such as --scene-density, by option; the rest
+ *                          keep their defaults.
+ * @param sceneSeed         Seed from --scene-seed, or null for the tree seed.
  */
 public record ViewerOptions(Path preset, long seed, Path screenshot, Path assets, boolean realisticLighting,
                             boolean views, int variations, boolean highDetail, double[] closeup, int view,
-                            boolean wireframe, java.util.List<Path> compare) {
+                            boolean wireframe, java.util.List<Path> compare, ViewerState.LeafView leafView,
+                            java.util.List<String> leafLevels, Double leafThreshold, Double leafOpacity,
+                            java.util.Map<String, Double> environment, boolean scene,
+                            java.util.Map<String, Double> sceneSettings, Long sceneSeed) {
+  /**
+   * The leaf cloud's threshold range, {low, high}, as the editor's Leaf density slider allows.
+   */
+  public static final double[] LEAF_THRESHOLD = {0, 0.95};
+  /**
+   * The leaf cloud's opacity range, {low, high}.
+   */
+  public static final double[] LEAF_OPACITY = {0.05, 6};
+
+  /**
+   * A leaf cloud setting, refused with its name and range when it is out of range.
+   *
+   * @param name  The setting's name in the message.
+   * @param value The value.
+   * @param range {low, high}, both allowed.
+   */
+  public static double leafSetting(String name, double value, double[] range) {
+    if (!(value >= range[0] && value <= range[1])) {
+      throw new IllegalArgumentException(name + " must be a number from " + range[0] + " to " + range[1]);
+    }
+    return value;
+  }
   public static final int MAX_VARIATIONS = 9;
   public static final java.util.List<String> VIEWS = java.util.List.of("front", "side", "three-quarter", "top");
+  /**
+   * The --leaf-view names, in {@link ViewerState.LeafView} order after normal, which is the editor's own and has no
+   * option.
+   */
+  public static final java.util.List<String> LEAF_VIEWS = java.util.List.of("isolate", "dim", "colors");
+
+  /**
+   * The leaf view a --leaf-view name stands for.
+   *
+   * @param name One of {@link #LEAF_VIEWS}.
+   */
+  public static ViewerState.LeafView leafView(String name) {
+    if (!LEAF_VIEWS.contains(name)) {
+      throw new IllegalArgumentException("leaf view must be one of " + LEAF_VIEWS + ", not \"" + name + "\"");
+    }
+    return ViewerState.LeafView.values()[LEAF_VIEWS.indexOf(name) + 1];
+  }
+
+  /**
+   * Whether a leaf view only works with chosen levels: isolate and dim bring out some leaves against the rest.
+   *
+   * @param view The leaf view.
+   */
+  public static boolean needsLevels(ViewerState.LeafView view) {
+    return view == ViewerState.LeafView.ISOLATE || view == ViewerState.LeafView.DIM;
+  }
 }

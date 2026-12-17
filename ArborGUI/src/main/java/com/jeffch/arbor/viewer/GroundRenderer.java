@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.viewer;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.GroundPlane;
 import org.joml.Matrix4f;
 
@@ -33,7 +33,7 @@ final class GroundRenderer implements AutoCloseable {
   private final GlProgram program = GlProgram.load("ground");
   private final int vao = glGenVertexArrays();
   private final int vbo = glGenBuffers();
-  private Vec3 normal = Vec3.UP;
+  private Vector3d normal = Vector3d.UP;
 
   GroundRenderer() {
     glBindVertexArray(vao);

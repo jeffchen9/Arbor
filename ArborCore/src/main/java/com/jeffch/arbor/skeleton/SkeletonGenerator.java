@@ -18,10 +18,11 @@
 
 package com.jeffch.arbor.skeleton;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.LevelPreset;
 import com.jeffch.arbor.preset.ParamResolver;
 import com.jeffch.arbor.preset.SpeciesPreset;
+import com.jeffch.arbor.preset.Surroundings;
 
 import java.util.*;
 
@@ -50,7 +51,31 @@ public final class SkeletonGenerator {
    * @param budget Work limit.
    */
   public static Skeleton generate(SpeciesPreset preset, long seed, GenerationBudget budget) {
-    return new Run(preset, seed, budget).generate();
+    return generate(preset, seed, budget, null);
+  }
+
+  /**
+   * The skeleton for a preset and seed grown among neighbours: branches above the trunk bend away from, and stop at,
+   * the crown limits of {@code around}.
+   *
+   * @param preset Preset to grow.
+   * @param seed   Tree seed.
+   * @param budget Work limit.
+   * @param around The tree's surroundings, or null for a tree growing alone.
+   */
+  public static Skeleton generate(SpeciesPreset preset, long seed, GenerationBudget budget, Surroundings around) {
+    return new Run(preset, seed, budget, around, preset.levels().size()).generate();
+  }
+
+  /**
+   * Only the trunks of the skeleton for a preset and seed, exactly as the whole skeleton grows them: a cheap look at
+   * where a tree will lean before it is grown.
+   *
+   * @param preset Preset to grow.
+   * @param seed   Tree seed.
+   */
+  public static Skeleton trunks(SpeciesPreset preset, long seed) {
+    return new Run(preset, seed, new GenerationBudget(), null, Math.min(1, preset.levels().size())).generate();
   }
 
   /**
@@ -62,11 +87,18 @@ public final class SkeletonGenerator {
     private final ParamResolver resolver;
     private final List<Branch> all = new ArrayList<>();
     private final GenerationBudget budget;
+    private final Surroundings around;
     private long nodeCount;
     private TrunkAxis axis;
     private int rootCount = 1;
+    /**
+     * How many levels to grow, from the trunks up.
+     */
+    private final int levels;
 
-    Run(SpeciesPreset preset, long seed, GenerationBudget budget) {
+    Run(SpeciesPreset preset, long seed, GenerationBudget budget, Surroundings around, int levels) {
+      this.levels = levels;
+      this.around = around;
       this.budget = budget;
       this.preset = preset;
       this.seed = seed;
@@ -92,8 +124,8 @@ public final class SkeletonGenerator {
       double treeHeight = Math.min(height, preset.tree().maxHeight());
 
       Map<String, List<BranchSampler>> byLevel = new HashMap<>();
-      Vec3 rootNormal = SpineBuilder.rootFrame(preset, resolver).normal();
-      for (int index = 0; index < preset.levels().size(); index++) {
+      Vector3d rootNormal = SpineBuilder.rootFrame(preset, resolver).normal();
+      for (int index = 0; index < levels; index++) {
         LevelPreset level = preset.levels().get(index);
         List<BranchSampler> created = new ArrayList<>();
         if (index == 0) {
@@ -106,11 +138,15 @@ public final class SkeletonGenerator {
         } else {
           for (BranchSampler parent : byLevel.getOrDefault(level.parent(), List.of())) {
             List<Placement> placements = NodePlacer.place(level.generation(), resolver,
-                    "levels." + level.name() + ".generation", parent.length(), parent.bends(),
+                    "levels." + level.name() + ".generation", parent.naturalLength(), parent.bends(),
                     parent.branch().pathId(), seed, budget);
             for (Placement placement : placements) {
+              if (parent.fromNatural(placement.t()) > 1) {
+                // Crown shyness cut the parent short before this child.
+                continue;
+              }
               addBranch(created, index, level, parent, placement, treeHeight,
-                      parent.frame(placement.t()).normal());
+                      parent.frame(parent.fromNatural(placement.t())).normal());
             }
           }
         }
@@ -131,7 +167,7 @@ public final class SkeletonGenerator {
     private SpineBuilder.SpineRequest request(int index, BranchSampler parent, Placement placement,
                                               double treeHeight, String path) {
       return new SpineBuilder.SpineRequest(preset, index, parent, placement, treeHeight, path, resolver, seed, budget,
-              axis, rootCount);
+              axis, rootCount, around);
     }
 
     /**
@@ -147,24 +183,25 @@ public final class SkeletonGenerator {
      * @param initialNormal Starting normal for the branch's frames.
      */
     private void addBranch(List<BranchSampler> created, int index, LevelPreset level, BranchSampler parent,
-                           Placement placement, double treeHeight, Vec3 initialNormal) {
+                           Placement placement, double treeHeight, Vector3d initialNormal) {
       String own = level.name() + "." + placement.index();
       String path = parent == null ? own : parent.branch().pathId() + "/" + own;
-      Optional<List<Node>> nodes = SpineBuilder.build(request(index, parent, placement, treeHeight, path));
-      if (nodes.isEmpty()) {
+      Optional<SpineBuilder.Built> built = SpineBuilder.grown(request(index, parent, placement, treeHeight, path));
+      if (built.isEmpty()) {
         return;
       }
       if (all.size() >= NodePlacer.MAX_BRANCHES) {
         throw new GenerationLimitException("tree exceeds the limit of " + NodePlacer.MAX_BRANCHES + " branches");
       }
-      nodeCount += nodes.get().size();
+      List<Node> nodes = built.get().nodes();
+      nodeCount += nodes.size();
       if (nodeCount > SpineBuilder.MAX_NODES) {
         throw new GenerationLimitException("tree exceeds the limit of " + SpineBuilder.MAX_NODES + " spine nodes");
       }
       Branch branch = new Branch(index, level.name(), path, parent == null ? null : parent.branch().pathId(),
-              placement.t(), nodes.get());
+              parent == null ? placement.t() : parent.fromNatural(placement.t()), nodes);
       all.add(branch);
-      created.add(new BranchSampler(branch, initialNormal));
+      created.add(new BranchSampler(branch, initialNormal, built.get().naturalLength()));
     }
   }
 }

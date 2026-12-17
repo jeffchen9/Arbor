@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.preset;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 
 /**
  * A named force that bends growing branches.
@@ -31,7 +31,7 @@ import com.jeffch.arbor.math.Vec3;
  * @param falloff  Weakening with distance; strength is divided by 1 + falloff times distance.
  * @param wind     Wind behavior, or null for any other force type.
  */
-public record ForceSettings(String name, Type type, Vec3 vector, Vec3 position, double strength, double falloff,
+public record ForceSettings(String name, Type type, Vector3d vector, Vector3d position, double strength, double falloff,
                             Wind wind) {
   /**
    * How a force pushes: one fixed way, toward a point, around an axis, or as height-dependent gusty wind.

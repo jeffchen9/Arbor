@@ -31,7 +31,6 @@ import java.util.Map;
  * Shapes are set directly because placed blocks are not updated by Minecraft afterward.
  */
 public final class TrunkSmoother {
-  private static final Shape WALL = new Shape.Wall(true, WallSide.NONE, WallSide.NONE, WallSide.NONE, WallSide.NONE);
   private static final int[][] DIAGONALS = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
   private static final Direction[] DIAGONAL_FACING = {Direction.NORTH, Direction.NORTH, Direction.SOUTH, Direction.SOUTH};
   private static final StairForm[] DIAGONAL_FORM = {
@@ -122,13 +121,19 @@ public final class TrunkSmoother {
     } else if (inward != null) {
       if (depth <= settings.smoothWallDepth()) {
         if (availability.wall()) {
-          grid.put(x, y, z, WALL);
+          // An arm toward the trunk, or the post would float half a block from it.
+          grid.put(x, y, z, new Shape.Wall(true, arm(inward, Direction.NORTH), arm(inward, Direction.EAST),
+                  arm(inward, Direction.SOUTH), arm(inward, Direction.WEST)));
         }
       } else if (depth <= settings.smoothFenceDepth() && availability.fence()) {
         grid.put(x, y, z, new Shape.Fence(inward == Direction.NORTH, inward == Direction.EAST,
                 inward == Direction.SOUTH, inward == Direction.WEST));
       }
     }
+  }
+
+  private static WallSide arm(Direction inward, Direction side) {
+    return inward == side ? WallSide.LOW : WallSide.NONE;
   }
 
   /**

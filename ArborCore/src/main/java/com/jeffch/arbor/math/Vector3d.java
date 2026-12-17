@@ -21,13 +21,13 @@ package com.jeffch.arbor.math;
 /**
  * Immutable 3D vector in block units.
  *
- * @param x East-west coordinate, in blocks; positive is east.
- * @param y Vertical coordinate, in blocks; positive is up.
- * @param z North-south coordinate, in blocks; positive is south.
+ * @param x the east-west coordinate, in blocks; positive is east.
+ * @param y the vertical coordinate, in blocks; positive is up.
+ * @param z the north-south coordinate, in blocks; positive is south.
  */
-public record Vec3(double x, double y, double z) {
-  public static final Vec3 ZERO = new Vec3(0, 0, 0);
-  public static final Vec3 UP = new Vec3(0, 1, 0);
+public record Vector3d(double x, double y, double z) {
+  public static final Vector3d ZERO = new Vector3d(0, 0, 0);
+  public static final Vector3d UP = new Vector3d(0, 1, 0);
 
   /**
    * Add vectors.
@@ -35,8 +35,8 @@ public record Vec3(double x, double y, double z) {
    * @param other the other vector.
    * @return the sum vector.
    */
-  public Vec3 add(Vec3 other) {
-    return new Vec3(x + other.x, y + other.y, z + other.z);
+  public Vector3d add(Vector3d other) {
+    return new Vector3d(x + other.x, y + other.y, z + other.z);
   }
 
   /**
@@ -45,8 +45,8 @@ public record Vec3(double x, double y, double z) {
    * @param other the other vector.
    * @return the difference vector.
    */
-  public Vec3 sub(Vec3 other) {
-    return new Vec3(x - other.x, y - other.y, z - other.z);
+  public Vector3d sub(Vector3d other) {
+    return new Vector3d(x - other.x, y - other.y, z - other.z);
   }
 
   /**
@@ -55,11 +55,17 @@ public record Vec3(double x, double y, double z) {
    * @param a the scalar.
    * @return the scaled vector.
    */
-  public Vec3 scale(double a) {
-    return new Vec3(x * a, y * a, z * a);
+  public Vector3d scale(double a) {
+    return new Vector3d(x * a, y * a, z * a);
   }
 
-  public double dot(Vec3 other) {
+  /**
+   * Get the cross product.
+   *
+   * @param other the other vector.
+   * @return the dot product.
+   */
+  public double dot(Vector3d other) {
     return x * other.x + y * other.y + z * other.z;
   }
 
@@ -69,11 +75,8 @@ public record Vec3(double x, double y, double z) {
    * @param other the other vector.
    * @return the cross product.
    */
-  public Vec3 cross(Vec3 other) {
-    return new Vec3(
-            y * other.z - z * other.y,
-            z * other.x - x * other.z,
-            x * other.y - y * other.x);
+  public Vector3d cross(Vector3d other) {
+    return new Vector3d(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x);
   }
 
   /**
@@ -82,7 +85,7 @@ public record Vec3(double x, double y, double z) {
    * @return the norm.
    */
   public double length() {
-    return StrictMath.sqrt(dot(this));
+    return Math.sqrt(dot(this));
   }
 
   /**
@@ -90,12 +93,12 @@ public record Vec3(double x, double y, double z) {
    *
    * @return the unit vector.
    */
-  public Vec3 normalized() {
+  public Vector3d normalized() {
     double length = length();
     return length < 1e-12 ? ZERO : scale(1 / length);
   }
 
-  public Vec3 lerp(Vec3 other, double t) {
+  public Vector3d lerp(Vector3d other, double t) {
     return add(other.sub(this).scale(t));
   }
 }

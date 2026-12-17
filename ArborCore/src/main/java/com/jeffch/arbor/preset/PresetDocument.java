@@ -50,6 +50,13 @@ public final class PresetDocument {
    * Rule values set aside by switching rule type or removing a block type, so switching back restores them.
    */
   private final Map<String, JsonNode> ruleMemory = new HashMap<>();
+  private static final int HISTORY = 100;
+  private final Deque<ObjectNode> undos = new ArrayDeque<>();
+  private final Deque<ObjectNode> redos = new ArrayDeque<>();
+  /**
+   * The JSON as of the newest undo step.
+   */
+  private ObjectNode step;
   private Path file;
   private boolean untitled;
   private ObjectNode root;
@@ -57,6 +64,7 @@ public final class PresetDocument {
   private String savedText;
   private SpeciesPreset preset;
   private Map<String, SettingField> fields = Map.of();
+  private List<String> unknown = List.of();
   private String error;
   private boolean diskError;
   private boolean changedOnDisk;
@@ -320,7 +328,59 @@ public final class PresetDocument {
     changedOnDisk = false;
     diskError = false;
     ruleMemory.clear();
+    if (step == null) {
+      step = node.deepCopy();
+    }
     validate();
+  }
+
+  /**
+   * Ends an undo step: everything changed since the last one becomes one step. Does nothing when nothing changed, so it
+   * can be called after any event.
+   */
+  public void commit() {
+    if (root.equals(step)) {
+      return;
+    }
+    undos.push(step);
+    if (undos.size() > HISTORY) {
+      undos.removeLast();
+    }
+    redos.clear();
+    step = root.deepCopy();
+  }
+
+  public boolean canUndo() {
+    return !undos.isEmpty() || !root.equals(step);
+  }
+
+  public boolean canRedo() {
+    // A change not yet committed is about to discard the redo steps.
+    return !redos.isEmpty() && root.equals(step);
+  }
+
+  /**
+   * Goes back one step, and returns whether there was one.
+   */
+  public boolean undo() {
+    commit();
+    return !undos.isEmpty() && restore(undos, redos);
+  }
+
+  /**
+   * Goes forward again after an undo, and returns whether it could.
+   */
+  public boolean redo() {
+    commit();
+    return !redos.isEmpty() && restore(redos, undos);
+  }
+
+  private boolean restore(Deque<ObjectNode> from, Deque<ObjectNode> to) {
+    to.push(step);
+    step = from.pop();
+    root = step.deepCopy();
+    validate();
+    return true;
   }
 
   /**
@@ -329,11 +389,13 @@ public final class PresetDocument {
    */
   private void validate() {
     List<SettingField> schema = new ArrayList<>();
+    List<String> ignored = new ArrayList<>();
     try {
-      preset = PresetLoader.parse(file, root, schema);
+      preset = PresetLoader.parse(file, root, schema, ignored);
       Map<String, SettingField> byPath = new LinkedHashMap<>();
       schema.forEach(field -> byPath.put(field.path(), field));
       fields = byPath;
+      unknown = List.copyOf(ignored);
       error = null;
     } catch (PresetException e) {
       error = withoutFile(e.getMessage());
@@ -359,6 +421,13 @@ public final class PresetDocument {
 
   public String error() {
     return error;
+  }
+
+  /**
+   * Paths of the settings in the newest valid preset that Arbor does not know. They are ignored, and kept when saving.
+   */
+  public List<String> unknown() {
+    return unknown;
   }
 
   public boolean dirty() {
@@ -959,8 +1028,7 @@ public final class PresetDocument {
    * @param clump Patch size.
    */
   private void putNoise(String path, Map<String, Double> list, int clump) {
-    ObjectNode rule = JsonNodeFactory.instance.objectNode();
-    rule.put("rule", "noise");
+    ObjectNode rule = ruleToRewrite(path, "noise");
     rule.put("clump", clump);
     ObjectNode blocks = rule.putObject("blocks");
     list.forEach((block, weight) -> blocks.set(block, numberNode(weight)));
@@ -992,17 +1060,35 @@ public final class PresetDocument {
     if (bands.isEmpty()) {
       return;
     }
-    ObjectNode rule = JsonNodeFactory.instance.objectNode();
-    rule.put("rule", "height");
+    ObjectNode rule = ruleToRewrite(path, "height");
+    JsonNode old = rule.path("bands");
     ArrayNode items = rule.putArray("bands");
     for (int i = 0; i < bands.size(); i++) {
-      ObjectNode item = items.addObject();
+      // Starting from the band in the same place keeps any setting in it that Arbor does not know.
+      ObjectNode item = old.path(i) instanceof ObjectNode band ? band.deepCopy() : JsonNodeFactory.instance.objectNode();
+      items.add(item);
       if (i < bands.size() - 1) {
         item.set("below", numberNode(bands.get(i).below()));
+      } else {
+        item.remove("below");
       }
       item.put("block", bands.get(i).block());
     }
     put(path, rule);
+  }
+
+  /**
+   * A rule object of this kind to write into: a copy of the one already there, so settings Arbor does not know survive,
+   * or a new one.
+   *
+   * @param path Path of the block type.
+   * @param kind Rule name.
+   */
+  private ObjectNode ruleToRewrite(String path, String kind) {
+    if (value(path) instanceof ObjectNode current && kind.equals(current.path("rule").asString(""))) {
+      return current.deepCopy();
+    }
+    return JsonNodeFactory.instance.objectNode().put("rule", kind);
   }
 
   /**
@@ -1289,6 +1375,8 @@ public final class PresetDocument {
   public void keepSimpleFrom(PresetDocument previous) {
     if (previous.value("simple") instanceof ObjectNode stored) {
       stored.propertyNames().forEach(key -> setSimpleValue(key, stored.get(key).asDouble()));
+      // This is part of how the new design starts, not a step to undo.
+      step = root.deepCopy();
     }
   }
 
@@ -1723,20 +1811,22 @@ public final class PresetDocument {
    * Discards edits and returns to the file on disk, or to the starting point of a preset with no file.
    */
   public void revert() {
+    commit();
     ruleMemory.clear();
     if (untitled) {
       root = savedRoot.deepCopy();
       validate();
-      return;
+    } else {
+      try {
+        String text = PresetLoader.readText(file);
+        adopt(text, PresetLoader.parseText(file, text));
+      } catch (PresetException e) {
+        root = savedRoot.deepCopy();
+        changedOnDisk = false;
+        validate();
+      }
     }
-    try {
-      String text = PresetLoader.readText(file);
-      adopt(text, PresetLoader.parseText(file, text));
-    } catch (PresetException e) {
-      root = savedRoot.deepCopy();
-      changedOnDisk = false;
-      validate();
-    }
+    commit();
   }
 
   /**
@@ -1765,6 +1855,7 @@ public final class PresetDocument {
       changedOnDisk = true;
       return false;
     }
+    commit();
     try {
       adopt(text, PresetLoader.parseText(file, text));
     } catch (PresetException e) {
@@ -1772,6 +1863,7 @@ public final class PresetDocument {
       diskError = true;
       return false;
     }
+    commit();
     diskError = error != null;
     return error == null;
   }

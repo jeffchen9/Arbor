@@ -20,7 +20,9 @@ package com.jeffch.arbor.viewer;
 
 import com.jeffch.arbor.shape.ShapeClass;
 import org.joml.Matrix4f;
+import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -35,6 +37,11 @@ final class TexturedRenderer implements AutoCloseable {
   private final GlProgram program = GlProgram.load("textured");
   private final Map<ShapeClass, Mesh> meshes = new EnumMap<>(ShapeClass.class);
   private final int atlasTexture;
+  /**
+   * A forest scene's block ground, drawn on its own so it shows in every view mode and is never hidden with the tree's
+   * blocks.
+   */
+  private final Mesh ground = new Mesh();
 
   /**
    * Uploads the atlas as a sharp texture and sets up one mesh per shape class.
@@ -45,22 +52,28 @@ final class TexturedRenderer implements AutoCloseable {
     atlasTexture = glGenTextures();
     glBindTexture(GL_TEXTURE_2D, atlasTexture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    // The atlas has no tile gutters, so mipmaps or linear filtering would bleed between tiles.
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    // No tile gutters, so the mip levels are shrunk tile by tile and each level is read with nearest filtering, which
+    // never mixes neighbouring tiles; the blend between levels removes the shimmer of distant leaves.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, atlas.size(), atlas.size(), 0, GL_RGBA, GL_UNSIGNED_BYTE, atlas.pixels());
-    for (ShapeClass shapeClass : ShapeClass.values()) {
-      Mesh mesh = new Mesh();
-      glBindVertexArray(mesh.vao);
-      glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-      attribute(0, 3, 0);
-      attribute(1, 3, 3);
-      attribute(2, 2, 6);
-      attribute(3, 3, 8);
-      meshes.put(shapeClass, mesh);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, TextureAtlas.MIP_LEVELS);
+    byte[][] mips = atlas.mipmaps();
+    for (int level = 1; level <= mips.length; level++) {
+      ByteBuffer data = MemoryUtil.memAlloc(mips[level - 1].length).put(mips[level - 1]).flip();
+      int width = atlas.size() >> level;
+      glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, width, width, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+      MemoryUtil.memFree(data);
     }
+    for (ShapeClass shapeClass : ShapeClass.values()) {
+      meshes.put(shapeClass, new Mesh());
+    }
+    for (Mesh mesh : meshes.values()) {
+      mesh.layOut();
+    }
+    ground.layOut();
     glBindVertexArray(0);
   }
 
@@ -147,8 +160,51 @@ final class TexturedRenderer implements AutoCloseable {
       glDeleteBuffers(mesh.vbo);
       glDeleteVertexArrays(mesh.vao);
     });
+    glDeleteBuffers(ground.vbo);
+    glDeleteVertexArrays(ground.vao);
     glDeleteTextures(atlasTexture);
     program.close();
+  }
+
+  /**
+   * Replaces the forest scene's ground.
+   *
+   * @param vertices Vertex data from {@link TexturedMesher#terrain}.
+   */
+  void uploadGround(float[] vertices) {
+    glBindBuffer(GL_ARRAY_BUFFER, ground.vbo);
+    glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
+    ground.vertexCount = vertices.length / TexturedMesher.FLOATS_PER_VERTEX;
+  }
+
+  /**
+   * Whether a forest scene's ground has been uploaded.
+   */
+  boolean hasGround() {
+    return ground.vertexCount > 0;
+  }
+
+  /**
+   * Draws the forest scene's ground with realistic lighting when given a shadow map, otherwise with Minecraft face
+   * shading.
+   *
+   * @param viewProjection Combined view and projection matrix.
+   * @param shadows        Shadow map, or null for Minecraft face shading.
+   * @param occlusion      Occupancy for ambient occlusion, or null for none.
+   */
+  void drawGround(Matrix4f viewProjection, ShadowMap shadows, OcclusionVolume occlusion) {
+    program.use();
+    program.setMatrix("uViewProjection", viewProjection);
+    program.setInt("uAtlas", 0);
+    program.setInt("uTranslucent", 0);
+    ShadowMap.apply(program, shadows);
+    OcclusionVolume.apply(program, occlusion);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, atlasTexture);
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(ground.vao);
+    glDrawArrays(GL_TRIANGLES, 0, ground.vertexCount);
+    glBindVertexArray(0);
   }
 
   /**
@@ -158,5 +214,17 @@ final class TexturedRenderer implements AutoCloseable {
     final int vao = glGenVertexArrays();
     final int vbo = glGenBuffers();
     int vertexCount;
+
+    /**
+     * Points the vertex array at the buffer's position, normal, texture position and tint.
+     */
+    void layOut() {
+      glBindVertexArray(vao);
+      glBindBuffer(GL_ARRAY_BUFFER, vbo);
+      attribute(0, 3, 0);
+      attribute(1, 3, 3);
+      attribute(2, 2, 6);
+      attribute(3, 3, 8);
+    }
   }
 }

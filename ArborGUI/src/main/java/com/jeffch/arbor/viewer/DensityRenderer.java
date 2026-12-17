@@ -23,6 +23,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 import static org.lwjgl.opengl.GL33C.*;
@@ -32,10 +33,16 @@ import static org.lwjgl.opengl.GL33C.*;
  */
 public final class DensityRenderer implements AutoCloseable {
   private static final float STEP_BLOCKS = 0.4f;
+  /**
+   * Leaf generators the shader can tell apart; the active mask is one bit each.
+   */
+  static final int MAX_OWNERS = 32;
 
   private final GlProgram program = GlProgram.load("density");
   private final int vao = glGenVertexArrays();
   private final int texture = glGenTextures();
+  private final int ownerTexture = glGenTextures();
+  private final float[][] ownerColors = new float[MAX_OWNERS][3];
   private final Vector3f boxMin = new Vector3f();
   private final Vector3f boxSize = new Vector3f();
   private boolean hasVolume;
@@ -65,9 +72,39 @@ public final class DensityRenderer implements AutoCloseable {
       glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
       glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
       glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+      // Which leaf generator owns each voxel; no blending, since an index has no in-between.
+      byte[] owners = field.owners();
+      ByteBuffer tags = MemoryUtil.memAlloc(field.data().length);
+      try {
+        tags.put(owners.length == field.data().length ? owners : new byte[field.data().length]).flip();
+        glBindTexture(GL_TEXTURE_3D, ownerTexture);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_R8UI, size[0], size[1], size[2], 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE, tags);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+      } finally {
+        MemoryUtil.memFree(tags);
+      }
       glBindTexture(GL_TEXTURE_3D, 0);
     } finally {
       MemoryUtil.memFree(data);
+    }
+  }
+
+  /**
+   * The tint of each leaf generator, by index: the color of the branch level it grows on.
+   *
+   * @param colors Red, green and blue from 0 to 1, one entry per generator; the rest are gray.
+   */
+  public void setOwnerColors(java.util.List<float[]> colors) {
+    for (int i = 0; i < MAX_OWNERS; i++) {
+      float[] color = i < colors.size() ? colors.get(i) : new float[]{0.5f, 0.5f, 0.5f};
+      System.arraycopy(color, 0, ownerColors[i], 0, 3);
+      // A program keeps its uniforms, so this is sent once here, not 32 lookups by name on every frame.
+      program.use();
+      program.setVec3("uOwnerColors[" + i + "]", ownerColors[i][0], ownerColors[i][1], ownerColors[i][2]);
     }
   }
 
@@ -87,8 +124,11 @@ public final class DensityRenderer implements AutoCloseable {
    * @param depthTexture Depth of the scene already drawn.
    * @param threshold    Density below which nothing shows.
    * @param opacity      How opaque the cloud is.
+   * @param leafView     How leaves of the level being edited stand out.
+   * @param activeMask   Leaf generators being edited, one bit each, or 0 for none.
    */
-  public void render(Matrix4f view, Matrix4f projection, int depthTexture, float threshold, float opacity) {
+  public void render(Matrix4f view, Matrix4f projection, int depthTexture, float threshold, float opacity,
+                     ViewerState.LeafView leafView, int activeMask) {
     if (!hasVolume) {
       return;
     }
@@ -104,10 +144,15 @@ public final class DensityRenderer implements AutoCloseable {
     program.setFloat("uStep", STEP_BLOCKS);
     program.setInt("uDensity", 0);
     program.setInt("uDepth", 1);
+    program.setInt("uOwner", 2);
+    program.setInt("uLeafView", leafView.ordinal());
+    program.setInt("uActiveMask", activeMask);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_3D, texture);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, depthTexture);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_3D, ownerTexture);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(false);
     glEnable(GL_BLEND);
@@ -119,6 +164,8 @@ public final class DensityRenderer implements AutoCloseable {
     glDepthMask(true);
     glEnable(GL_DEPTH_TEST);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_3D, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_3D, 0);
   }
@@ -129,6 +176,7 @@ public final class DensityRenderer implements AutoCloseable {
   @Override
   public void close() {
     glDeleteTextures(texture);
+    glDeleteTextures(ownerTexture);
     glDeleteVertexArrays(vao);
     program.close();
   }

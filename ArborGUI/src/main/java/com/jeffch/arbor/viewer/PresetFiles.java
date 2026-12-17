@@ -22,8 +22,11 @@ import com.jeffch.arbor.preset.PresetDocument;
 import com.jeffch.arbor.preset.PresetException;
 
 import javax.swing.*;
+import javax.swing.event.MenuEvent;
+import javax.swing.event.MenuListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
@@ -34,9 +37,11 @@ import java.nio.file.Path;
 import java.text.ParseException;
 import java.util.List;
 import java.util.Locale;
+import java.util.prefs.Preferences;
 
 /**
- * The File menu: new, open, save and exit, with a prompt before unsaved edits are lost. Runs on the Swing thread.
+ * The File and Edit menus: new, open, save, exit, undo and redo, with a prompt before unsaved edits are lost. Runs on
+ * the Swing thread.
  */
 final class PresetFiles {
   static final List<String> TEMPLATES = List.of("english_oak", "apple", "birch", "forest_beech", "spruce",
@@ -46,9 +51,12 @@ final class PresetFiles {
 
   private final JFrame frame;
   private final ViewerApp app;
+  private final RecentFiles recent = new RecentFiles(Preferences.userNodeForPackage(ViewerApp.class));
   private final JMenuItem save = new JMenuItem("Save");
   private final JMenuItem saveAs = new JMenuItem("Save As...");
   private final JMenuItem revert = new JMenuItem("Revert");
+  private final JMenuItem undo = new JMenuItem("Undo");
+  private final JMenuItem redo = new JMenuItem("Redo");
   private Path folder = Files.isDirectory(Path.of("presets")) ? Path.of("presets") : Path.of("");
 
   /**
@@ -122,7 +130,8 @@ final class PresetFiles {
   }
 
   /**
-   * The File menu: New, New from template, Open, Save, Save As, Revert and Exit, with their shortcuts.
+   * The File menu (New, New from template, Open, Save, Save As, Revert and Exit) and the Edit menu (Undo and Redo),
+   * with their shortcuts.
    */
   JMenuBar menuBar() {
     JMenu menu = new JMenu("File");
@@ -136,6 +145,7 @@ final class PresetFiles {
     }
     menu.add(templates);
     menu.add(item(new JMenuItem("Open..."), KeyEvent.VK_O, 0, this::open));
+    menu.add(recentMenu());
     menu.addSeparator();
     menu.add(item(save, KeyEvent.VK_S, 0, this::saveCurrent));
     menu.add(item(saveAs, KeyEvent.VK_S, InputEvent.SHIFT_DOWN_MASK, this::saveCurrentAs));
@@ -145,6 +155,7 @@ final class PresetFiles {
     menu.add(item(new JMenuItem("Exit"), KeyEvent.VK_Q, 0, this::exit));
     JMenuBar bar = new JMenuBar();
     bar.add(menu);
+    bar.add(editMenu());
     update();
     return bar;
   }
@@ -164,6 +175,42 @@ final class PresetFiles {
   }
 
   /**
+   * Undo and Redo. Redo has Ctrl+Shift+Z as well as its menu shortcut, Ctrl+Y.
+   */
+  private JMenu editMenu() {
+    JMenu menu = new JMenu("Edit");
+    menu.setMnemonic(KeyEvent.VK_E);
+    menu.add(historyItem(undo, KeyEvent.VK_Z, app::undo));
+    menu.add(historyItem(redo, KeyEvent.VK_Y, app::redo));
+    frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+            KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "redo");
+    frame.getRootPane().getActionMap().put("redo", new AbstractAction() {
+      @Override
+      public void actionPerformed(ActionEvent event) {
+        redo.doClick(0);
+      }
+    });
+    return menu;
+  }
+
+  /**
+   * A history menu item. While a value is being typed it only takes back the typing, which leaves the field as it was.
+   *
+   * @param item Menu item.
+   * @param key  Key pressed with Ctrl.
+   * @param step Moves through the design's history.
+   */
+  private JMenuItem historyItem(JMenuItem item, int key, Runnable step) {
+    item.setAccelerator(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK));
+    item.addActionListener(event -> {
+      if (!SettingsPanel.dropTyping(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner())) {
+        step.run();
+      }
+    });
+    return item;
+  }
+
+  /**
    * Matches the menu items to the current preset.
    */
   void update() {
@@ -172,6 +219,8 @@ final class PresetFiles {
     save.setEnabled(valid && (document.dirty() || document.file() == null));
     saveAs.setEnabled(valid);
     revert.setEnabled(document != null && (document.dirty() || document.changedOnDisk()));
+    undo.setEnabled(document != null && document.canUndo());
+    redo.setEnabled(document != null && document.canRedo());
   }
 
   /**
@@ -188,6 +237,7 @@ final class PresetFiles {
     if (!document.save()) {
       return reportSaveFailure(document);
     }
+    remember(document.file());
     app.presetSaved();
     return true;
   }
@@ -245,7 +295,24 @@ final class PresetFiles {
     if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
       return;
     }
-    Path file = chooser.getSelectedFile().toPath();
+    load(chooser.getSelectedFile().toPath());
+  }
+
+  /**
+   * Opens a design from Open Recent, after the same check for unsaved changes as Open.
+   *
+   * @param file Design chosen.
+   */
+  private void openRecent(Path file) {
+    if (!recent.stillThere(file)) {
+      JOptionPane.showMessageDialog(frame, file + " no longer exists. It has been taken off the list.",
+              "Could not open tree design", JOptionPane.ERROR_MESSAGE);
+    } else if (readyToReplace()) {
+      load(file);
+    }
+  }
+
+  private void load(Path file) {
     try {
       PresetDocument opened = PresetDocument.open(file);
       remember(file);
@@ -253,6 +320,28 @@ final class PresetFiles {
     } catch (PresetException e) {
       JOptionPane.showMessageDialog(frame, e.getMessage(), "Could not open tree design", JOptionPane.ERROR_MESSAGE);
     }
+  }
+
+  /**
+   * File, Open Recent. It is filled each time it opens, so it includes what other Arbor windows have used.
+   */
+  private JMenu recentMenu() {
+    JMenu menu = new JMenu("Open Recent");
+    menu.addMenuListener(new MenuListener() {
+      @Override
+      public void menuSelected(MenuEvent event) {
+        recent.fill(menu, file -> afterEdits(() -> openRecent(file)));
+      }
+
+      @Override
+      public void menuDeselected(MenuEvent event) {
+      }
+
+      @Override
+      public void menuCanceled(MenuEvent event) {
+      }
+    });
+    return menu;
   }
 
   /**
@@ -345,11 +434,12 @@ final class PresetFiles {
   }
 
   /**
-   * Remembers a file's folder for the next dialog.
+   * Remembers a design for Open Recent, and its folder for the next dialog.
    *
-   * @param file File chosen in a dialog.
+   * @param file Design opened or saved.
    */
-  private void remember(Path file) {
+  void remember(Path file) {
+    recent.add(file);
     Path parent = file.toAbsolutePath().getParent();
     if (parent != null) {
       folder = parent;

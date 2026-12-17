@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.viewer;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.preset.ForceSettings;
 import com.jeffch.arbor.skeleton.SpineBuilder;
 import org.joml.Vector3f;
@@ -41,7 +41,7 @@ final class ForceMarkers {
   private final LineRenderer.Lines lines = new LineRenderer.Lines();
   private final Vector3f min;
   private final Vector3f max;
-  private final Vec3 center;
+  private final Vector3d center;
   private final double radius;
 
   /**
@@ -53,7 +53,7 @@ final class ForceMarkers {
   private ForceMarkers(Vector3f treeMin, Vector3f treeMax) {
     min = new Vector3f(treeMin);
     max = new Vector3f(treeMax);
-    center = new Vec3((treeMin.x + treeMax.x) / 2.0, (treeMin.y + treeMax.y) / 2.0, (treeMin.z + treeMax.z) / 2.0);
+    center = new Vector3d((treeMin.x + treeMax.x) / 2.0, (treeMin.y + treeMax.y) / 2.0, (treeMin.z + treeMax.z) / 2.0);
     radius = new Vector3f(treeMax).sub(treeMin).length() / 2.0;
   }
 
@@ -73,7 +73,7 @@ final class ForceMarkers {
         continue;
       }
       if (force.type() == ForceSettings.Type.WIND) {
-        Vec3 heading = SpineBuilder.windHeading(force, seed).scale(Math.signum(force.strength()));
+        Vector3d heading = SpineBuilder.windHeading(force, seed).scale(Math.signum(force.strength()));
         markers.addWind(heading, force.wind().heightPower());
         shown.add("Wind (" + force.name() + ")");
       } else if (force.strength() > 0 && isSun(force)) {
@@ -103,7 +103,7 @@ final class ForceMarkers {
    * @param size Circle radius.
    * @param step Index of the point around the circle.
    */
-  private static Vec3 ringPoint(Vec3 at, Vec3 u, Vec3 v, double size, int step) {
+  private static Vector3d ringPoint(Vector3d at, Vector3d u, Vector3d v, double size, int step) {
     double angle = 2 * Math.PI * step / RING_SEGMENTS;
     return at.add(u.scale(Math.cos(angle) * size)).add(v.scale(Math.sin(angle) * size));
   }
@@ -114,18 +114,18 @@ final class ForceMarkers {
    * @param force The sun force.
    */
   private void addSun(ForceSettings force) {
-    Vec3 offset = force.type() == ForceSettings.Type.ATTRACTOR ? force.position().sub(center) : force.vector();
-    Vec3 direction = offset.length() < 1e-6 ? Vec3.UP : offset.normalized();
+    Vector3d offset = force.type() == ForceSettings.Type.ATTRACTOR ? force.position().sub(center) : force.vector();
+    Vector3d direction = offset.length() < 1e-6 ? Vector3d.UP : offset.normalized();
     double reach = force.type() == ForceSettings.Type.ATTRACTOR
             ? Math.min(offset.length(), radius * 1.05) : radius * 1.05;
-    Vec3 sun = center.add(direction.scale(reach));
+    Vector3d sun = center.add(direction.scale(reach));
     double size = Math.max(1, radius * 0.09);
-    ring(sun, new Vec3(1, 0, 0), new Vec3(0, 1, 0), size);
-    ring(sun, new Vec3(1, 0, 0), new Vec3(0, 0, 1), size);
-    ring(sun, new Vec3(0, 1, 0), new Vec3(0, 0, 1), size);
+    ring(sun, new Vector3d(1, 0, 0), new Vector3d(0, 1, 0), size);
+    ring(sun, new Vector3d(1, 0, 0), new Vector3d(0, 0, 1), size);
+    ring(sun, new Vector3d(0, 1, 0), new Vector3d(0, 0, 1), size);
     for (int i = 0; i < RAYS; i++) {
       double angle = 2 * Math.PI * i / RAYS;
-      Vec3 ray = new Vec3(Math.cos(angle), 0.45 * (i % 2 == 0 ? 1 : -1), Math.sin(angle)).normalized();
+      Vector3d ray = new Vector3d(Math.cos(angle), 0.45 * (i % 2 == 0 ? 1 : -1), Math.sin(angle)).normalized();
       segment(sun.add(ray.scale(size * 1.3)), sun.add(ray.scale(size * 2)), SUN);
     }
     for (int i = 0; i < BEAM_DASHES; i++) {
@@ -142,7 +142,7 @@ final class ForceMarkers {
    * @param v    Second unit axis of the circle's plane.
    * @param size Circle radius.
    */
-  private void ring(Vec3 at, Vec3 u, Vec3 v, double size) {
+  private void ring(Vector3d at, Vector3d u, Vector3d v, double size) {
     for (int i = 0; i < RING_SEGMENTS; i++) {
       segment(ringPoint(at, u, v, size, i), ringPoint(at, u, v, size, i + 1), SUN);
     }
@@ -154,11 +154,11 @@ final class ForceMarkers {
    * @param heading     Direction the wind blows.
    * @param heightPower How quickly the wind strengthens with height.
    */
-  private void addWind(Vec3 heading, double heightPower) {
-    Vec3 side = heading.cross(Vec3.UP);
-    side = side.length() < 1e-6 ? new Vec3(1, 0, 0) : side.normalized();
-    Vec3 lift = side.cross(heading).normalized();
-    Vec3 plane = center.sub(heading.scale(radius * 0.8));
+  private void addWind(Vector3d heading, double heightPower) {
+    Vector3d side = heading.cross(Vector3d.UP);
+    side = side.length() < 1e-6 ? new Vector3d(1, 0, 0) : side.normalized();
+    Vector3d lift = side.cross(heading).normalized();
+    Vector3d plane = center.sub(heading.scale(radius * 0.8));
     double height = max.y - min.y;
     double width = Math.max(max.x - min.x, max.z - min.z);
     for (int row = 0; row < WIND_ROWS; row++) {
@@ -166,10 +166,10 @@ final class ForceMarkers {
       double length = radius * (0.12 + 0.26 * Math.pow(t, heightPower));
       for (int column = 0; column < WIND_COLUMNS; column++) {
         double across = (column / (WIND_COLUMNS - 1.0) - 0.5) * width;
-        Vec3 tail = plane.add(side.scale(across)).add(lift.scale((t - 0.5) * height));
-        Vec3 tip = tail.add(heading.scale(length));
+        Vector3d tail = plane.add(side.scale(across)).add(lift.scale((t - 0.5) * height));
+        Vector3d tip = tail.add(heading.scale(length));
         segment(tail, tip, WIND);
-        Vec3 back = tip.sub(heading.scale(length * 0.25));
+        Vector3d back = tip.sub(heading.scale(length * 0.25));
         segment(tip, back.add(side.scale(length * 0.13)), WIND);
         segment(tip, back.sub(side.scale(length * 0.13)), WIND);
       }
@@ -183,7 +183,7 @@ final class ForceMarkers {
    * @param b     End point.
    * @param color Line color as red, green and blue.
    */
-  private void segment(Vec3 a, Vec3 b, float[] color) {
+  private void segment(Vector3d a, Vector3d b, float[] color) {
     lines.add((float) a.x(), (float) a.y(), (float) a.z(), (float) b.x(), (float) b.y(), (float) b.z(),
             color[0], color[1], color[2]);
     include(a);
@@ -195,7 +195,7 @@ final class ForceMarkers {
    *
    * @param point Point to include.
    */
-  private void include(Vec3 point) {
+  private void include(Vector3d point) {
     Vector3f p = new Vector3f((float) point.x(), (float) point.y(), (float) point.z());
     min.min(p);
     max.max(p);

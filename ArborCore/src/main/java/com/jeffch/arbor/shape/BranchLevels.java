@@ -18,7 +18,7 @@
 
 package com.jeffch.arbor.shape;
 
-import com.jeffch.arbor.math.Vec3;
+import com.jeffch.arbor.math.Vector3d;
 import com.jeffch.arbor.skeleton.Branch;
 import com.jeffch.arbor.skeleton.Node;
 import com.jeffch.arbor.skeleton.Skeleton;
@@ -48,11 +48,11 @@ public final class BranchLevels {
     for (Branch branch : ordered) {
       List<Node> nodes = branch.nodes();
       for (int i = 0; i + 1 < nodes.size(); i++) {
-        Vec3 from = nodes.get(i).position();
-        Vec3 to = nodes.get(i + 1).position();
+        Vector3d from = nodes.get(i).position();
+        Vector3d to = nodes.get(i + 1).position();
         int steps = Math.max(1, (int) Math.ceil(to.sub(from).length() * STEPS_PER_BLOCK));
         for (int step = 0; step <= steps; step++) {
-          Vec3 point = from.lerp(to, step / (double) steps);
+          Vector3d point = from.lerp(to, step / (double) steps);
           claim(grid, levels, open, (int) Math.floor(point.x()), (int) Math.floor(point.y()),
                   (int) Math.floor(point.z()), branch.level());
         }

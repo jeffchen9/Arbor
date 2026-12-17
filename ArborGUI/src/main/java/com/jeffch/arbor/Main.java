@@ -19,7 +19,10 @@
 package com.jeffch.arbor;
 
 import com.jeffch.arbor.export.BatchExporter;
+import com.jeffch.arbor.export.ExportFormat;
 import com.jeffch.arbor.export.ExportOptions;
+import com.jeffch.arbor.export.LibraryExporter;
+import com.jeffch.arbor.export.LibraryOptions;
 import com.jeffch.arbor.preset.PresetException;
 import com.jeffch.arbor.preset.PresetLoader;
 import com.jeffch.arbor.preset.SpeciesPreset;
@@ -64,6 +67,9 @@ public final class Main {
   public static int run(String[] args, PrintStream out, PrintStream err) {
     if (args.length > 0 && args[0].equals("export")) {
       return export(Arrays.copyOfRange(args, 1, args.length), out, err);
+    }
+    if (args.length > 0 && args[0].equals("library")) {
+      return library(Arrays.copyOfRange(args, 1, args.length), out, err);
     }
     if (args.length == 1 && args[0].equals("mcp")) {
       // Only MCP messages may reach the client, so anything else printed goes to the error stream.
@@ -121,12 +127,59 @@ public final class Main {
       SpeciesPreset preset = PresetLoader.load(options.preset());
       Path folder = options.folder() != null ? options.folder() : BatchExporter.defaultFolder(preset);
       int step = Math.max(1, options.count() / 10);
-      int written = BatchExporter.export(preset, options.count(), folder, options.dataVersion(), done -> {
+      int written = BatchExporter.export(preset, options.count(), folder, BatchExporter.defaultName(preset),
+              options.dataVersion(), options.format(), options.environment(), options.rootDepth(), done -> {
         if (done % step == 0 && done < options.count()) {
           out.println(done + " of " + options.count());
         }
       }, () -> false);
       out.println("wrote " + written + " trees to " + folder.toAbsolutePath());
+      if (options.format() == ExportFormat.NBT) {
+        out.println(ExportFormat.NBT_LIMIT);
+      }
+      return 0;
+    } catch (PresetException | GenerationLimitException e) {
+      err.println(e.getMessage());
+    } catch (IOException e) {
+      err.println(options.preset() + ": cannot export: " + e.getMessage());
+    } catch (OutOfMemoryError e) {
+      err.println(options.preset() + ": not enough memory; export fewer trees or give Java more memory");
+    } catch (RuntimeException e) {
+      err.println(options.preset() + ": cannot generate tree: " + e.getMessage());
+    }
+    return BAD_INPUT;
+  }
+
+  /**
+   * Exports a library of trees at each wind level, printing progress about every tenth of the way.
+   *
+   * @param args Command line arguments after {@code library}.
+   * @param out  Receives progress.
+   * @param err  Receives errors.
+   */
+  private static int library(String[] args, PrintStream out, PrintStream err) {
+    LibraryOptions options;
+    try {
+      options = LibraryOptions.parse(args);
+    } catch (IllegalArgumentException e) {
+      err.println(e.getMessage());
+      return BAD_INPUT;
+    }
+    try {
+      SpeciesPreset preset = PresetLoader.load(options.preset());
+      Path folder = options.folder() != null ? options.folder() : BatchExporter.defaultFolder(preset);
+      int total = options.variants() * LibraryExporter.LEVELS.size();
+      int step = Math.max(1, total / 10);
+      int written = LibraryExporter.export(preset, options.variants(), folder, options.dataVersion(),
+              options.format(), options.rootDepth(), done -> {
+        if (done % step == 0 && done < total) {
+          out.println(done + " of " + total);
+        }
+      }, () -> false);
+      out.println("wrote " + written + " trees and a manifest to " + folder.toAbsolutePath());
+      if (options.format() == ExportFormat.NBT) {
+        out.println(ExportFormat.NBT_LIMIT);
+      }
       return 0;
     } catch (PresetException | GenerationLimitException e) {
       err.println(e.getMessage());

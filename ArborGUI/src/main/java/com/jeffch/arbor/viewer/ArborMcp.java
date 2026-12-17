@@ -18,6 +18,8 @@
 
 package com.jeffch.arbor.viewer;
 
+import com.jeffch.arbor.export.BatchExporter;
+import com.jeffch.arbor.export.LibraryOptions;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
@@ -58,6 +60,18 @@ public final class ArborMcp {
   private static final String SEED = property("seed", INTEGER);
   private static final String HIGH_DETAIL = property("high_detail", BOOLEAN);
   private static final String WIREFRAME = property("wireframe", BOOLEAN);
+  private static final String ROOT_DEPTH = property("root_depth", INTEGER + ",\"minimum\":0,\"maximum\":"
+          + BatchExporter.MAX_ROOT_DEPTH);
+  /**
+   * The picture options the image tools share: the leaf density cloud, then wind, sun and slope around the tree.
+   */
+  private static final String PICTURE = property("leaf_view", STRING + ",\"enum\":[\"isolate\",\"dim\",\"colors\"]")
+          + "," + property("leaf_levels", STRING)
+          + "," + property("leaf_threshold", "\"type\":\"number\",\"minimum\":0,\"maximum\":0.95")
+          + "," + property("leaf_opacity", "\"type\":\"number\",\"minimum\":0.05,\"maximum\":6")
+          + ViewerState.ENVIRONMENT.stream().map(setting -> "," + property(setting.parameter(),
+                  "\"type\":\"number\",\"minimum\":" + setting.min() + ",\"maximum\":" + setting.max()))
+                  .collect(java.util.stream.Collectors.joining());
   private static final List<String> REQUIRED = List.of("file", "changes");
 
   private ArborMcp() {
@@ -178,63 +192,80 @@ public final class ArborMcp {
 
   private static List<SyncToolSpecification> tools() {
     String fraction = "\"type\":\"number\",\"minimum\":0,\"maximum\":1";
+    String views = STRING + ",\"enum\":[\"front\",\"side\",\"three-quarter\",\"top\"]";
     return List.of(
             tool("bundled_presets", "", args -> ArborTools.bundledPresets()),
             tool("new_design", property("new_design", "template", STRING) + "," + FILE,
                     args -> ArborTools.newDesign(args.get("template") == null ? null : text(args, "template"),
                             file(args))),
-            tool("describe_settings", FILE, args -> ArborTools.describeSettings(file(args))),
+            tool("describe_settings", FILE + "," + property("describe_settings", "section", STRING) + ","
+                            + property("describe_settings", "search", STRING),
+                    args -> ArborTools.describeSettings(file(args), optional(args, "section"),
+                            optional(args, "search"))),
             tool("read_design", property("read_design", "file", STRING), args -> ArborTools.readDesign(file(args))),
             tool("set_setting", FILE + "," + property("set_setting", "path", STRING) + ","
-                            + property("set_setting", "json", ""),
-                    args -> ArborTools.setSetting(file(args), text(args, "path"), text(args, "json"))),
+                            + property("set_setting", "json", "") + "," + SEED,
+                    args -> ArborTools.setSetting(file(args), text(args, "path"), text(args, "json"), seed(args))),
             tool("edit_design", FILE + "," + property("edit_design", "changes",
-                            "\"type\":\"array\",\"items\":{\"type\":\"object\"}"),
-                    args -> ArborTools.editDesign(file(args), text(args, "changes"))),
+                            "\"type\":\"array\",\"items\":{\"type\":\"object\"}") + "," + SEED,
+                    args -> ArborTools.editDesign(file(args), text(args, "changes"), seed(args))),
             tool("generate", FILE + "," + SEED, args -> ArborTools.generate(file(args), seed(args))),
-            image("render", FILE + "," + SEED + "," + HIGH_DETAIL + "," + WIREFRAME, args -> {
+            image("render", FILE + "," + SEED + "," + property("render", "view", views) + "," + HIGH_DETAIL + ","
+                    + WIREFRAME + "," + PICTURE, args -> {
               Path file = file(args);
               long seed = seed(args);
+              String view = optional(args, "view");
+              // One view is the close-up whose window is the whole tree.
+              List<String> leaves = picture(args);
+              byte[] image = view == null ? ArborTools.render(file, seed, highDetail(args), wireframe(args), leaves)
+                      : ArborTools.renderCloseup(file, seed, view, new double[]{0, 1, 0, 1}, highDetail(args),
+                              wireframe(args), leaves);
+              String shown = view == null ? words("render.reply")
+                      : words("render.one").formatted(Character.toUpperCase(view.charAt(0)) + view.substring(1));
               return CallToolResult.builder()
-                      .addContent(png(ArborTools.render(file, seed, highDetail(args), wireframe(args))))
-                      .addTextContent(words("render.reply") + " " + ArborTools.generate(file, seed))
+                      .addContent(png(image))
+                      .addTextContent(shown + " " + ArborTools.generate(file, seed))
                       .build();
             }),
             image("render_closeup", FILE + "," + SEED + ","
-                    + property("render_closeup", "view", STRING
-                    + ",\"enum\":[\"front\",\"side\",\"three-quarter\",\"top\"]") + ","
+                    + property("render_closeup", "view", views) + ","
                     + property("render_closeup", "bottom", fraction) + ","
                     + property("render_closeup", "top", fraction) + ","
                     + property("render_closeup", "left", fraction) + ","
-                    + property("render_closeup", "right", fraction) + "," + HIGH_DETAIL + "," + WIREFRAME, args -> {
+                    + property("render_closeup", "right", fraction) + "," + HIGH_DETAIL + "," + WIREFRAME + ","
+                    + PICTURE, args -> {
               Object view = args.get("view");
               double[] region = {number(args, "bottom", 0), number(args, "top", 1), number(args, "left", 0),
                       number(args, "right", 1)};
               return CallToolResult.builder()
                       .addContent(png(ArborTools.renderCloseup(file(args), seed(args),
-                              view == null ? "front" : text(args, "view"), region, highDetail(args), wireframe(args))))
+                              view == null ? "front" : text(args, "view"), region, highDetail(args), wireframe(args),
+                              picture(args))))
                       .build();
             }),
             image("render_variations", FILE + "," + property("render_variations", "seed", INTEGER) + ","
-                    + property("render_variations", "count", INTEGER) + "," + HIGH_DETAIL + "," + WIREFRAME, args -> {
+                    + property("render_variations", "count", INTEGER) + "," + HIGH_DETAIL + "," + WIREFRAME + ","
+                    + PICTURE, args -> {
               Path file = file(args);
               long seed = seed(args);
               long count = whole(args, "count", 4);
               return CallToolResult.builder()
                       .addContent(png(ArborTools.renderVariations(file, seed, count, highDetail(args),
-                              wireframe(args))))
+                              wireframe(args), picture(args))))
                       .addTextContent(ArborTools.variationsSummary(file, seed, count))
                       .build();
             }),
             image("compare", FILE + "," + property("compare", "path", STRING) + ","
                     + property("compare", "values", "\"type\":\"array\"") + "," + SEED + "," + HIGH_DETAIL + ","
-                    + WIREFRAME, args -> {
+                    + WIREFRAME + "," + PICTURE + "," + property("compare", "numbers_only", BOOLEAN), args -> {
               ArborTools.Comparison comparison = ArborTools.compare(file(args), text(args, "path"),
-                      text(args, "values"), seed(args), highDetail(args), wireframe(args));
-              return CallToolResult.builder()
-                      .addContent(png(comparison.png()))
-                      .addTextContent(comparison.summary())
-                      .build();
+                      text(args, "values"), seed(args), highDetail(args), wireframe(args),
+                      Boolean.TRUE.equals(args.get("numbers_only")), picture(args));
+              CallToolResult.Builder reply = CallToolResult.builder();
+              if (comparison.png() != null) {
+                reply.addContent(png(comparison.png()));
+              }
+              return reply.addTextContent(comparison.summary()).build();
             }),
             tool("undo", FILE + "," + property("undo", "steps", INTEGER),
                     args -> ArborTools.undo(file(args), whole(args, "steps", 1))),
@@ -243,9 +274,21 @@ public final class ArborMcp {
             tool("block_colors", property("block_colors", "text", STRING),
                     args -> ArborTools.blockColors(text(args, "text"))),
             tool("export", FILE + "," + property("export", "count", INTEGER) + ","
-                            + property("export", "folder", STRING),
-                    args -> ArborTools.export(file(args), whole(args, "count", 0),
-                            args.get("folder") == null ? null : Path.of(text(args, "folder")))));
+                            + property("export", "folder", STRING) + "," + property("export", "format", STRING)
+                            + ArborTools.EXPORTED.stream().map(setting -> "," + property("export", setting.parameter(),
+                            "\"type\":\"number\",\"minimum\":" + setting.min() + ",\"maximum\":"
+                                    + (setting.parameter().equals("sun_pull") ? ArborTools.EXPORT_SUN[1]
+                                    : setting.max()))).collect(java.util.stream.Collectors.joining())
+                            + "," + ROOT_DEPTH,
+                    args -> ArborTools.export(file(args), whole(args, "count", 0), folder(args),
+                            optional(args, "format"), numbers(args, ArborTools.EXPORTED),
+                            whole(args, "root_depth", 0))),
+            tool("export_library", FILE + "," + property("export_library", "variants", INTEGER
+                            + ",\"minimum\":1,\"maximum\":" + LibraryOptions.MAX_VARIANTS) + ","
+                            + property("export_library", "folder", STRING) + ","
+                            + property("export_library", "format", STRING) + "," + ROOT_DEPTH,
+                    args -> ArborTools.exportLibrary(file(args), whole(args, "variants", 0), folder(args),
+                            optional(args, "format"), whole(args, "root_depth", 0))));
   }
 
   /**
@@ -327,8 +370,21 @@ public final class ArborMcp {
     return value instanceof String string ? string : JSON.writeValueAsString(value);
   }
 
+  private static String optional(Map<String, Object> args, String key) {
+    return args.get(key) == null ? null : text(args, key);
+  }
+
   private static Path file(Map<String, Object> args) {
     return Path.of(text(args, "file"));
+  }
+
+  /**
+   * The output folder argument, or null for the tool's default.
+   *
+   * @param args Tool arguments.
+   */
+  private static Path folder(Map<String, Object> args) {
+    return args.get("folder") == null ? null : Path.of(text(args, "folder"));
   }
 
   /**
@@ -374,6 +430,36 @@ public final class ArborMcp {
 
   private static boolean wireframe(Map<String, Object> args) {
     return Boolean.TRUE.equals(args.get("wireframe"));
+  }
+
+  /**
+   * The screenshot options for the leaf cloud and environment arguments, checked against the design and their ranges.
+   *
+   * @param args Tool arguments.
+   */
+  private static List<String> picture(Map<String, Object> args) {
+    List<String> options = new java.util.ArrayList<>(ArborTools.leafOptions(file(args), optional(args, "leaf_view"),
+            optional(args, "leaf_levels"),
+            args.get("leaf_threshold") == null ? null : number(args, "leaf_threshold", 0),
+            args.get("leaf_opacity") == null ? null : number(args, "leaf_opacity", 0)));
+    options.addAll(ArborTools.environmentOptions(numbers(args, ViewerState.ENVIRONMENT)));
+    return options;
+  }
+
+  /**
+   * The environment settings' arguments that were given, by parameter name.
+   *
+   * @param args     Tool arguments.
+   * @param settings Settings to read.
+   */
+  private static Map<String, Double> numbers(Map<String, Object> args, List<ViewerState.Setting> settings) {
+    Map<String, Double> given = new HashMap<>();
+    for (ViewerState.Setting setting : settings) {
+      if (args.get(setting.parameter()) != null) {
+        given.put(setting.parameter(), number(args, setting.parameter(), 0));
+      }
+    }
+    return given;
   }
 
   private static boolean highDetail(Map<String, Object> args) {
