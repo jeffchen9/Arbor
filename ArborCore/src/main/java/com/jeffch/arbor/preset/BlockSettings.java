@@ -28,62 +28,62 @@ import java.util.Map;
  * @param rules How each role chooses among its blocks at each position.
  */
 public record BlockSettings(Map<BlockRole, WeightedBlocks> roles, Map<BlockRole, BlockRule> rules) {
-  /**
-   * Copies both maps so later changes to the originals cannot reach these settings.
-   *
-   * @param roles Weighted blocks for each block type.
-   * @param rules Rule for each block type.
-   */
-  public BlockSettings {
-    roles = Map.copyOf(roles);
-    rules = Map.copyOf(rules);
-  }
+    /**
+     * Copies both maps so later changes to the originals cannot reach these settings.
+     *
+     * @param roles Weighted blocks for each block type.
+     * @param rules Rule for each block type.
+     */
+    public BlockSettings {
+        roles = Map.copyOf(roles);
+        rules = Map.copyOf(rules);
+    }
 
-  /**
-   * Plain weighted lists, each mixed as speckled noise.
-   *
-   * @param roles Weighted blocks for each block type.
-   */
-  public BlockSettings(Map<BlockRole, WeightedBlocks> roles) {
-    this(roles, noise(roles));
-  }
+    /**
+     * Plain weighted lists, each mixed as speckled noise.
+     *
+     * @param roles Weighted blocks for each block type.
+     */
+    public BlockSettings(Map<BlockRole, WeightedBlocks> roles) {
+        this(roles, noise(roles));
+    }
 
-  /**
-   * A noise rule with no clumping for each role, so every block picks independently.
-   *
-   * @param roles Weighted blocks for each block type.
-   */
-  private static Map<BlockRole, BlockRule> noise(Map<BlockRole, WeightedBlocks> roles) {
-    Map<BlockRole, BlockRule> rules = new EnumMap<>(BlockRole.class);
-    roles.forEach((role, blocks) -> rules.put(role, new BlockRule.Noise(blocks, 1)));
-    return rules;
-  }
+    /**
+     * A noise rule with no clumping for each role, so every block picks independently.
+     *
+     * @param roles Weighted blocks for each block type.
+     */
+    private static Map<BlockRole, BlockRule> noise(Map<BlockRole, WeightedBlocks> roles) {
+        Map<BlockRole, BlockRule> rules = new EnumMap<>(BlockRole.class);
+        roles.forEach((role, blocks) -> rules.put(role, new BlockRule.Noise(blocks, 1)));
+        return rules;
+    }
 
-  /**
-   * Settings built from rules.
-   *
-   * @param rules Rule for each block type.
-   */
-  public static BlockSettings ofRules(Map<BlockRole, BlockRule> rules) {
-    Map<BlockRole, WeightedBlocks> roles = new EnumMap<>(BlockRole.class);
-    rules.forEach((role, rule) -> roles.put(role, rule.weights()));
-    return new BlockSettings(roles, rules);
-  }
+    /**
+     * Settings built from rules.
+     *
+     * @param rules Rule for each block type.
+     */
+    public static BlockSettings ofRules(Map<BlockRole, BlockRule> rules) {
+        Map<BlockRole, WeightedBlocks> roles = new EnumMap<>(BlockRole.class);
+        rules.forEach((role, rule) -> roles.put(role, rule.weights()));
+        return new BlockSettings(roles, rules);
+    }
 
-  /**
-   * The built-in oak choices for every role that is not derived from another.
-   */
-  public static BlockSettings defaults() {
-    Map<BlockRole, WeightedBlocks> roles = new EnumMap<>(BlockRole.class);
-    roles.put(BlockRole.LOG, WeightedBlocks.of("oak_log"));
-    roles.put(BlockRole.PLANKS, WeightedBlocks.of("oak_planks"));
-    roles.put(BlockRole.WALL, WeightedBlocks.of("mud_brick_wall"));
-    roles.put(BlockRole.FENCE, WeightedBlocks.of("oak_fence"));
-    roles.put(BlockRole.GATE, WeightedBlocks.of("oak_fence_gate"));
-    roles.put(BlockRole.BUTTON, WeightedBlocks.of("oak_button"));
-    roles.put(BlockRole.SAPLING, WeightedBlocks.of("oak_sapling"));
-    roles.put(BlockRole.DEAD_BUSH, WeightedBlocks.of("dead_bush"));
-    roles.put(BlockRole.LEAVES, WeightedBlocks.of("oak_leaves"));
-    return new BlockSettings(roles);
-  }
+    /**
+     * The built-in oak choices for every role that is not derived from another.
+     */
+    public static BlockSettings defaults() {
+        Map<BlockRole, WeightedBlocks> roles = new EnumMap<>(BlockRole.class);
+        roles.put(BlockRole.LOG, WeightedBlocks.of("oak_log"));
+        roles.put(BlockRole.PLANKS, WeightedBlocks.of("oak_planks"));
+        roles.put(BlockRole.WALL, WeightedBlocks.of("mud_brick_wall"));
+        roles.put(BlockRole.FENCE, WeightedBlocks.of("oak_fence"));
+        roles.put(BlockRole.GATE, WeightedBlocks.of("oak_fence_gate"));
+        roles.put(BlockRole.BUTTON, WeightedBlocks.of("oak_button"));
+        roles.put(BlockRole.SAPLING, WeightedBlocks.of("oak_sapling"));
+        roles.put(BlockRole.DEAD_BUSH, WeightedBlocks.of("dead_bush"));
+        roles.put(BlockRole.LEAVES, WeightedBlocks.of("oak_leaves"));
+        return new BlockSettings(roles);
+    }
 }

@@ -18,6 +18,8 @@
 
 package com.jeffch.arbor.preset;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Whole-tree adjustments from the Simple view, stored apart from the Advanced settings they adjust.
  *
@@ -35,19 +37,20 @@ package com.jeffch.arbor.preset;
  * @param windLean       Steady sideways lean, from 0 to 1.
  * @param sizeVariety    Replacement size variance, or null to keep the preset's.
  */
-public record SimpleSettings(double size, double height, Double crownStart, double crownWidth, double trunkThickness,
+public record SimpleSettings(double size, double height, @Nullable Double crownStart, double crownWidth,
+                             double trunkThickness,
                              double branchDensity, double branchAngle, double droop, double twist, double logBranches,
-                             double leafFullness, double windLean, Double sizeVariety) {
-  public static final SimpleSettings NEUTRAL = new SimpleSettings(1, 1, null, 1, 1, 1, 0, 0, 1, 1, 1, 0, null);
-  /**
-   * Start of the names of the hidden forces the Simple view adds.
-   */
-  static final String RESERVED_FORCE_PREFIX = "__simple";
+                             double leafFullness, double windLean, @Nullable Double sizeVariety) {
+    public static final SimpleSettings NEUTRAL = new SimpleSettings(1, 1, null, 1, 1, 1, 0, 0, 1, 1, 1, 0, null);
+    /**
+     * Start of the names of the hidden forces the Simple view adds.
+     */
+    static final String RESERVED_FORCE_PREFIX = "__simple";
 
-  /**
-   * Whether these adjustments leave the tree unchanged.
-   */
-  public boolean neutral() {
-    return equals(NEUTRAL);
-  }
+    /**
+     * Whether these adjustments leave the tree unchanged.
+     */
+    public boolean neutral() {
+        return equals(NEUTRAL);
+    }
 }

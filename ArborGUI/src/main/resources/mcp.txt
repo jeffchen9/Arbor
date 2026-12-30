@@ -9,7 +9,7 @@ To build a tree that matches an image, start from scratch:
 2) read_design on a built-in species (from bundled_presets) shows how levels, leaves and blocks are written, as an
 example only;
 3) build the tree yourself in one edit_design call: set the whole "levels" section (the trunk, then each order of
-branches), then "leaves" and "blocks", and add any forces (sun, wind) or decorators (pinecones, vines, moss) the photo
+branches), then "leaves" and "blocks", and add any forces (sun, wind) or decorators (pinecones, vines, moss, fungus, lichen) the photo
 shows;
 4) call render, which shows front, side, three-quarter and top views, and compare the view that matches the photo's
 angle (and the others for depth); use render_closeup to look at one part, such as the trunk base or the crown's edge,
@@ -18,14 +18,40 @@ up close;
 rather than listing everything), and edit_design, changing a few settings per round; its reply says whether the tree
 changed, so render only when it did, and render again until they match; use compare to try several values of one
 setting at once, undo to take
-back an edit that made things worse, and list_blocks to check block names; choose blocks by their real colors from
+back an edit that made things worse, and list_blocks to check block names and see their states, such as growth stages; choose blocks by their real colors from
 block_colors, never by their names; a suggestion for plant layers in the foliage: short_grass or tall_grass often
 suits deciduous (broadleaf) trees and fern or large_fern coniferous ones, but follow the photo or the user when they
-call for something else;
+call for something else; to taper the foliage, give plant layers thinner leafDensity ranges with smaller plants, ending with
+hanging_roots on side underPlants; vine in a
+plant layer is foliage of thin sheets, while the vines decorator hangs strands; moss_carpet can lie on other plants;
+a single trunk becomes an even width such as 2x2 by itself when its radius suits it (about 0.9 to 1.2), so never add extra columns for that;
 6) call render_variations to see the same tree design on other seeds: pick the seed closest to the photo, and if the
 trees differ too much, lower the variance settings so the match is not one lucky seed.
 Only if building from scratch cannot get close, call new_design with the nearest built-in species as its template and
 refine that.
+For a bush (low, sprawling ground cover), do not build from scratch: call new_design with the nearest bush as its
+template (leafy_bush, berry_bush, dry_scrub or fern_thicket), then refine it with the same tools. Most of a bush is its
+plantLayers, which fill the patch from the ground up: each has blocks, chance, doubleHalf and onTop. The rest is size
+(the radius of the patch), sprawl (0 is one tight patch, 3 is ragged with runners), coverage (how much of the patch the
+plants fill), height, branches (how many leaf clumps), fences (the share of clumps that show fences and gates; keep it
+low, a bush is far more plants than fences) and leafAmount, with blocks.fence, blocks.gate, blocks.leaves and
+tree.biome. Set shapes.mode to "survival" for a bush that lasts in survival: a log in each leaf clump instead of
+fences. For brambles, use iron_bars in blocks.fence, alone with blocks.gate "off" or mixed by weight with a fence. A bush
+has no levels, forces, simple settings or decorators, and wind and sun do not bend it, so write bushes
+with export, not export_library. Check several seeds with render_variations, since each patch spreads differently.
+For a cactus, call new_design with the nearest cactus as its template (saguaro, cardon, organ_pipe or the low, clustered prickly_pear), then refine it. It is
+one block thick: height, stems and stemSpread, arms with armsFrom, armsTo, armReach (gap to the stem) and armRise, offshoots
+and droop shape it, and diagonal (0 to 1) lets blocks step diagonally, touching only at an edge. blocks.log is the body; it may be cactus or any other block, and its height rule can give an old cactus a
+woody foot. Its plantLayers have side top (flowers on the tips) or sides (flowers that hang on a side:
+small_amethyst_bud, medium_amethyst_bud or amethyst_cluster; living coral wall fans work but turn gray in the game; height is along each stem or arm).
+It has no levels, forces, simple settings, decorators or survival version; write it with export.
+To make a tree of the Conquest Reforged mod's blocks, set shapes.mode to "conquest", conquest.wood and conquest.leaves; describe_settings
+with section conquest then lists the choices. The whole tree has that one wood and one kind of leaves ("none" for a bare tree):
+pick the wood by the color of its bark, not by species. conquest.leafAmount and
+conquest.twigAmount (0 to 2, usually 1) set how full the crown is and how many thin branches carry twigs. Of the shapes settings only
+impliedRadius (raise it when branches look messy), impliedLeafSize, impliedLeafStrength, tipCanopyDensity and trimToCanopy are used,
+shared with advanced. It has no decorators or plant layers, and the design's blocks and other shapes settings are kept but not used. Bushes and cacti do not have this mode. Exports are for Minecraft 1.21.1 and need both
+picked. A render needs the mod's jar for textures: the user picks it in the editor with View > Locate Conquest Reforged Jar.
 
 # Arguments shared by several tools
 
@@ -35,6 +61,31 @@ Tree design JSON file. Absolute, or relative to the folder the server was starte
 == seed
 Tree seed (whole number). The same tree design and seed always give the same tree. Keep it fixed while matching an
 image, so only your edits change the tree. Defaults to 1.
+
+== survival
+Show the tree as survival mode builds it: only logs, six-sided wood and leaves, with the leaves kept close enough to
+logs not to decay, using the design's Survival settings. A bush keeps its plants, on the ground only. The design file is not changed. Defaults to false, which shows
+the mode the design is saved in.
+
+== render_display
+Display mode: saves a finished picture of one tree for publishing, such as on a website, with sun shadows from the
+upper left and ambient occlusion, seen level and without perspective so every block is the same number of pixels and pictures of different
+trees compare in size. The tree stands alone, with no ground, and one block of margin around it. Beside the PNG it
+writes a .json file of the same name with pixelsPerBlock, the image and tree sizes, and trunkBaseX and trunkBaseY, the
+pixel from the top left where the trunk meets the ground. The reply shows a preview, which may be smaller than the
+saved picture. Use render instead while shaping a tree.
+
+== render_display.save_to
+PNG file to write; a full path is safest. An existing file is replaced.
+
+== render_display.view
+front (the default) or side.
+
+== render_display.pixels_per_block
+Pixels along each block's edge, 4 to 128. Defaults to 32. The picture may be at most 8192 pixels either way.
+
+== render_display.transparent
+Leave the background transparent. Defaults to false.
 
 == high_detail
 Draw at twice the width and height, for small details such as single branches, leaf gaps or the trunk's base. Costs
@@ -101,7 +152,7 @@ toward +x and rises toward -x; 90 faces +z. No effect without slope_degrees. Def
 # Tools, in the order the server lists them
 
 == bundled_presets
-Lists the built-in species (oak, birch, spruce, …). Read one with read_design to see how a complete tree is written;
+Lists the built-in trees (oak, birch, spruce, …), bushes and cacti. Read one with read_design to see how a complete tree is written;
 copy one with new_design only if building from scratch cannot get close.
 
 == new_design
@@ -156,6 +207,9 @@ layers and decorators. Changes run in order, so a change can edit a part an earl
 the design valid; if one fails, the error names it and nothing is saved. The reply names every part it added and its
 path, such as forces[1], and says how many blocks the changes together altered on the seed (default 1) and how the
 size and crown moved; when none changed, they did nothing on that seed.
+The information section holds optional facts about the species: commonName, aliases, scientificName, plantType, leafType,
+leafHabit, nativeRegions and habitats. It never changes the tree. Fill it in when the user names a real species, and leave
+out anything you are not sure of.
 
 == edit_design.changes
 The changes, in order. Each is one of:
@@ -169,7 +223,17 @@ removes every level's response to it;
 {"remove": "leaves", "index": n};
 {"add": "plant_layer"} adds a layer of short grass (a suggestion: grass or tall_grass often suits deciduous trees, and
 fern or large_fern coniferous ones), or {"remove": "plant_layer", "index": n};
-{"add": "decorator", "kind": "pinecones"|"vines"|"moss"} or {"remove": "decorator", "kind": ...}.
+{"add": "decorator", "kind": "pinecones"|"vines"|"moss"|"fungus"|"lichen"} or {"remove": "decorator", "kind": ...}. Moss takes the
+place of logs; fungus (shelf_mushroom) grows on the sides of logs and backs of stairs, lichen (dead coral wall fans or
+glow_lichen) also on top of logs. All three follow decorators.<kind>.shade: more grows where the crown, or a forest around
+it, casts shade, and less in the sun. Arbor turns the blocks to face away from the wood, so leave facing out. Fungus and
+lichen also have trees, the share of the design's trees that have any (1 is all), apart from amount, which is how much each of
+those has; below 1 a render of one seed may show none. Survival and Conquest Reforged trees get none of them.
+
+== validate
+Checks a tree design file without building the tree. The reply says whether it is valid; if not, where the problem is,
+what is wrong and what that setting does. It also lists settings Arbor does not know, which load but are ignored, and
+block names the installed Minecraft does not have. Only the first error is reported, so fix it and validate again.
 
 == generate
 Builds the tree and describes it in numbers: size in blocks; where the crown starts (the lowest foliage as a share of
@@ -256,11 +320,16 @@ How many edits to take back, newest first. Defaults to 1.
 
 == list_blocks
 Lists the block names in the Minecraft version installed on this computer, the one the editor draws with, that
-contain some text. Use it to check a name before using it, such as text log, leaves, _wall, fence, sapling or grass.
-Edits and generate also warn about block names that version does not have.
+contain some text, each with the states that change its look, such as sweet_berry_bush[age=0|1|2|3]; the first value is
+the one used when none is given. Use it to check a name before using it, such as text log, leaves, _wall, fence, sapling
+or grass, and to find growth stages, berries, amounts and directions. Write a state after the name in any block setting,
+as in sweet_berry_bush[age=3] or pink_petals[flower_amount=4,facing=east]; to mix stages, list the same block with
+different states and give each a weight. Arbor sets by itself the grain of logs, the arms of fences and walls, the way
+stairs, slabs, gates and buttons face, and the halves of two-block plants, so leave those out. Edits and generate also
+warn about block names and states that version does not have.
 
 == list_blocks.text
-Text the names must contain. Leave out to list every block.
+Text the names must contain. Leave out to list every block; states are shown for up to 120 blocks at a time.
 
 == block_colors
 Gives the real colors of blocks, averaged from their textures in the Minecraft version the editor uses, as hex and
@@ -269,6 +338,16 @@ gray; dark oak is dark brown), so look up the candidates here and pick the ones 
 
 == block_colors.text
 Text the block names must contain, such as _log, planks, _wall, fence or leaves.
+
+== list_biomes
+Lists the biomes the game ships with whose names contain some text, such as taiga, swamp or jungle, each with the
+grass and leaf colors it gives as hex and plain words, so pick a biome by the color wanted. A design's
+tree.biome setting (set it with set_setting or edit_design) names the biome a placed tree's crown is set to in a world
+which tints its leaves and the grass under it. The preview tints leaves and grass as that biome does; with no biome
+the preview and the colors tint as plains. Other names, such as a data pack's, are accepted and tint as plains.
+
+== list_biomes.text
+Text the names must contain. Leave out to list every biome.
 
 == export
 Writes trees from this tree design as Minecraft schematic or structure files, each with a different seed. At most 1000

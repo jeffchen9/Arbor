@@ -18,6 +18,8 @@
 
 package com.jeffch.arbor.preset;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Settings for the tree as a whole.
  *
@@ -28,7 +30,30 @@ package com.jeffch.arbor.preset;
  * @param sizeVariance  Largest random change to each tree's overall size, as a fraction; 0.15 means 85% to 115%.
  * @param ground        Plane the tree stands on, set in JSON by its normal vector; flat by default.
  * @param slopeRecovery Fraction of the trunk over which it turns from the ground normal back to upright.
+ * @param biome         Name of the biome the tree's crown is set to when it is placed in a world, such as
+ *                      {@code minecraft:swamp}; null leaves the world's biome as it is.
+ * @param bush          Set when the design is a bush, which grows its own way; the other settings are then unused.
+ * @param cactus        Set when the design is a cactus, in the same way.
  */
 public record TreeSettings(double sizeScale, double maxHeight, Param roll, double trunkSpread,
-                           double sizeVariance, GroundPlane ground, double slopeRecovery) {
+                           double sizeVariance, GroundPlane ground, double slopeRecovery, @Nullable String biome,
+                           @Nullable BushSettings bush, @Nullable CactusSettings cactus) {
+    public enum Kind {
+        TREE("Tree"), BUSH("Bush"), CACTUS("Cactus");
+
+        private final String label;
+
+        Kind(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    public Kind kind() {
+        return bush != null ? Kind.BUSH : cactus != null ? Kind.CACTUS : Kind.TREE;
+    }
 }

@@ -22,42 +22,42 @@ package com.jeffch.arbor.skeleton;
  * Limits total generation work and stops promptly when the running thread is cancelled.
  */
 public final class GenerationBudget {
-  /**
-   * Total work allowed for one tree, in rough units of voxels or samples visited.
-   */
-  public static final long MAX_WORK = 400_000_000L;
-  /**
-   * Farthest a branch may reach from the origin, in blocks.
-   */
-  public static final double WORLD_LIMIT = 4096;
+    /**
+     * Total work allowed for one tree, in rough units of voxels or samples visited.
+     */
+    public static final long MAX_WORK = 400_000_000L;
+    /**
+     * Farthest a branch may reach from the origin, in blocks.
+     */
+    public static final double WORLD_LIMIT = 4096;
 
-  private long used;
+    private long used;
 
-  /**
-   * Records work about to be done. Called inside long loops, so it is also where a replaced generation notices it
-   * should stop.
-   *
-   * @param units Amount of work.
-   * @throws CancelledException       When the thread was interrupted.
-   * @throws GenerationLimitException When the work would exceed {@link #MAX_WORK}.
-   */
-  public void charge(double units) {
-    if (Thread.currentThread().isInterrupted()) {
-      throw new CancelledException();
+    /**
+     * Records work about to be done. Called inside long loops, so it is also where a replaced generation notices it
+     * should stop.
+     *
+     * @param units Amount of work.
+     * @throws CancelledException       When the thread was interrupted.
+     * @throws GenerationLimitException When the work would exceed {@link #MAX_WORK}.
+     */
+    public void charge(double units) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new CancelledException();
+        }
+        // Written as "not within" so a NaN charge also fails.
+        if (!(units <= MAX_WORK - used)) {
+            throw new GenerationLimitException("tree needs too much generation work; reduce counts, lengths or sizes");
+        }
+        used += (long) Math.ceil(units);
     }
-    // Written as "not within" so a NaN charge also fails.
-    if (!(units <= MAX_WORK - used)) {
-      throw new GenerationLimitException("tree needs too much generation work; reduce counts, lengths or sizes");
-    }
-    used += (long) Math.ceil(units);
-  }
 
-  /**
-   * Thrown inside a generation that a newer request has replaced.
-   */
-  public static final class CancelledException extends RuntimeException {
-    public CancelledException() {
-      super("generation was replaced by a newer request");
+    /**
+     * Thrown inside a generation that a newer request has replaced.
+     */
+    public static final class CancelledException extends RuntimeException {
+        public CancelledException() {
+            super("generation was replaced by a newer request");
+        }
     }
-  }
 }

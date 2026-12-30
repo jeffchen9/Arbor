@@ -24,30 +24,30 @@ import com.jeffch.arbor.math.TreeRandom;
  * Samples parameter offsets from independent streams, so settings cannot disturb each other.
  */
 public final class ParamResolver {
-  private final long seed;
+    private final long seed;
 
-  public ParamResolver(long seed) {
-    this.seed = seed;
-  }
+    public ParamResolver(long seed) {
+        this.seed = seed;
+    }
 
-  /**
-   * The setting's value for one branch: its base, plus a per-tree offset shared by every branch, plus a per-branch
-   * offset. Each offset is drawn uniformly within plus or minus its variance.
-   *
-   * @param param      The setting.
-   * @param settingKey Full name of the setting, such as {@code levels.bough.length.absolute}.
-   * @param ownerPath  Path id of the branch the value is for.
-   */
-  public BoundParam bind(Param param, String settingKey, String ownerPath) {
-    double value = param.base();
-    if (param.treeVariance() != 0) {
-      value += TreeRandom.forPath(seed, "tree/" + settingKey)
-              .range(-param.treeVariance(), param.treeVariance());
+    /**
+     * The setting's value for one branch: its base, plus a per-tree offset shared by every branch, plus a per-branch
+     * offset. Each offset is drawn uniformly within plus or minus its variance.
+     *
+     * @param param      The setting.
+     * @param settingKey Full name of the setting, such as {@code levels.bough.length.absolute}.
+     * @param ownerPath  Path id of the branch the value is for.
+     */
+    public BoundParam bind(Param param, String settingKey, String ownerPath) {
+        double value = param.base();
+        if (param.treeVariance() != 0) {
+            value += TreeRandom.forPath(seed, "tree/" + settingKey)
+                    .range(-param.treeVariance(), param.treeVariance());
+        }
+        if (param.branchVariance() != 0) {
+            value += TreeRandom.forPath(seed, ownerPath + "#" + settingKey)
+                    .range(-param.branchVariance(), param.branchVariance());
+        }
+        return new BoundParam(value, param.profile());
     }
-    if (param.branchVariance() != 0) {
-      value += TreeRandom.forPath(seed, ownerPath + "#" + settingKey)
-              .range(-param.branchVariance(), param.branchVariance());
-    }
-    return new BoundParam(value, param.profile());
-  }
 }

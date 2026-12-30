@@ -1,0 +1,16 @@
+{
+  "name": "dry_scrub",
+  "type": "bush",
+  "size": 3,
+  "sprawl": 1.5,
+  "coverage": 1,
+  "height": 2,
+  "branches": 0.14,
+  "fences": 0.15,
+  "leafAmount": 0,
+  "blocks": {"fence": "jungle_fence", "gate": "jungle_fence_gate", "leaves": "oak_leaves"},
+  "plantLayers": [
+    {"name": "dead bushes", "blocks": "dead_bush", "chance": 0.15},
+    {"name": "dry grass", "blocks": {"short_dry_grass": 5, "tall_dry_grass": 2}, "chance": 0.45}
+  ]
+}

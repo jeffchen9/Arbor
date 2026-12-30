@@ -22,44 +22,44 @@ package com.jeffch.arbor.shape;
  * Horizontal directions using Minecraft axes: north is -z and east is +x.
  */
 public enum Direction {
-  NORTH(0, -1),
-  EAST(1, 0),
-  SOUTH(0, 1),
-  WEST(-1, 0);
+    NORTH(0, -1),
+    EAST(1, 0),
+    SOUTH(0, 1),
+    WEST(-1, 0);
 
-  private final int dx;
-  private final int dz;
+    private final int dx;
+    private final int dz;
 
-  /**
-   * @param dx Step in x toward this side.
-   * @param dz Step in z toward this side; north is negative z.
-   */
-  Direction(int dx, int dz) {
-    this.dx = dx;
-    this.dz = dz;
-  }
+    /**
+     * @param dx Step in x toward this side.
+     * @param dz Step in z toward this side; north is negative z.
+     */
+    Direction(int dx, int dz) {
+        this.dx = dx;
+        this.dz = dz;
+    }
 
-  public int dx() {
-    return dx;
-  }
+    public int dx() {
+        return dx;
+    }
 
-  public int dz() {
-    return dz;
-  }
+    public int dz() {
+        return dz;
+    }
 
-  public Direction opposite() {
-    return values()[(ordinal() + 2) % 4];
-  }
+    public Direction opposite() {
+        return values()[(ordinal() + 2) % 4];
+    }
 
-  public Direction clockwise() {
-    return values()[(ordinal() + 1) % 4];
-  }
+    public Direction clockwise() {
+        return values()[(ordinal() + 1) % 4];
+    }
 
-  public Direction counterClockwise() {
-    return values()[(ordinal() + 3) % 4];
-  }
+    public Direction counterClockwise() {
+        return values()[(ordinal() + 3) % 4];
+    }
 
-  public boolean isXAxis() {
-    return dx != 0;
-  }
+    public boolean isXAxis() {
+        return dx != 0;
+    }
 }

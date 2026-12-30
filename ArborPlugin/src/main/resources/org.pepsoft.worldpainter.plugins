@@ -1,0 +1,7 @@
+{
+  "name": "Arbor",
+  "version": "${project.version}",
+  "classes": [
+    "com.jeffch.arbor.plugin.ArborPlugin"
+  ]
+}

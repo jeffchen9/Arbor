@@ -20,6 +20,7 @@ package com.jeffch.arbor.pipeline;
 
 import com.jeffch.arbor.foliage.DensityField;
 import com.jeffch.arbor.preset.GroundPlane;
+import com.jeffch.arbor.shape.RootPlacer;
 import com.jeffch.arbor.shape.ShapeGrid;
 import com.jeffch.arbor.shape.TreeBlocks;
 import com.jeffch.arbor.skeleton.Skeleton;
@@ -37,10 +38,13 @@ import java.util.Map;
  * @param blocks          Block chosen for each role on this tree.
  * @param plants          Plants in the finished tree from each plant layer active on it, in preset order.
  * @param ground          Plane this tree stands on.
+ * @param roots           Surface roots, already part of the shapes.
  */
 public record GeneratedTree(long seed, Skeleton skeleton, ShapeGrid shapes, DensityField density, long generationNanos,
-                            TreeBlocks blocks, Map<String, Integer> plants, GroundPlane ground) {
-  public GeneratedTree(long seed, Skeleton skeleton, ShapeGrid shapes, DensityField density, long generationNanos) {
-    this(seed, skeleton, shapes, density, generationNanos, TreeBlocks.oakDefaults(), Map.of(), GroundPlane.FLAT);
-  }
+                            TreeBlocks blocks, Map<String, Integer> plants, GroundPlane ground,
+                            RootPlacer.Roots roots) {
+    public GeneratedTree(long seed, Skeleton skeleton, ShapeGrid shapes, DensityField density, long generationNanos) {
+        this(seed, skeleton, shapes, density, generationNanos, TreeBlocks.oakDefaults(), Map.of(), GroundPlane.FLAT,
+                RootPlacer.Roots.NONE);
+    }
 }

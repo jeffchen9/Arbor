@@ -36,18 +36,19 @@ package com.jeffch.arbor.preset;
  * @param nearDistance Maximum distance in blocks from that branch level.
  * @param clumpSize    Size in blocks of the noise that groups plants into clumps; 0 disables clumping.
  * @param doubleHalf   Which halves of a two-block plant to place: both, only the bottom, or only the top.
+ * @param onTop        Block placed on top of every plant of the layer, so the two stay together; off for none.
  */
 public record PlantLayer(String name, boolean enabled, double treeChance, WeightedBlocks blocks, double chance,
                          double minDensity, double maxDensity, double minHeight, double maxHeight, Side side,
-                         String nearBranch, int nearDistance, double clumpSize, DoubleHalf doubleHalf) {
-  /**
-   * Where in the crown a layer may plant: anywhere, on top of a block, hanging under one, toward the outside, near
-   * the middle, or on top of a two-block plant.
-   */
-  public enum Side {ANY, TOP, UNDERSIDE, OUTER, INNER, ON_TALL_PLANT}
+                         String nearBranch, int nearDistance, double clumpSize, DoubleHalf doubleHalf, WeightedBlocks onTop) {
+    /**
+     * Where in the crown a layer may plant: anywhere, on top of a block, hanging under one, hanging under one or a plant, toward the outside, near
+     * the middle, or on top of a two-block plant. On a cactus, outer is the sides of its stems and arms.
+     */
+    public enum Side {ANY, TOP, UNDERSIDE, UNDER_PLANTS, OUTER, INNER, ON_TALL_PLANT}
 
-  /**
-   * Which halves of a two-block plant are placed.
-   */
-  public enum DoubleHalf {BOTH, BOTTOM, TOP}
+    /**
+     * Which halves of a two-block plant are placed.
+     */
+    public enum DoubleHalf {BOTH, BOTTOM, TOP}
 }

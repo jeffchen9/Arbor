@@ -1,0 +1,16 @@
+{
+  "name": "leafy_bush",
+  "type": "bush",
+  "size": 3,
+  "sprawl": 1,
+  "coverage": 1,
+  "height": 2,
+  "branches": 0.14,
+  "fences": 0.25,
+  "leafAmount": 0.35,
+  "blocks": {"fence": "oak_fence", "gate": "oak_fence_gate", "leaves": "oak_leaves"},
+  "plantLayers": [
+    {"name": "tall grass", "blocks": "tall_grass", "chance": 0.08},
+    {"name": "ground", "blocks": {"short_grass": 10, "bush": 4, "fern": 2, "flowering_azalea": 1}, "chance": 0.75}
+  ]
+}

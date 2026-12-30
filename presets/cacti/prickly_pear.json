@@ -1,0 +1,21 @@
+{
+  "name": "prickly_pear",
+  "type": "cactus",
+  "height": 4,
+  "heightVariance": 0.5,
+  "stems": 8,
+  "stemSpread": 2,
+  "lean": 45,
+  "arms": 3,
+  "armsFrom": 0,
+  "armsTo": 0.6,
+  "armReach": 0,
+  "armRise": 1.1,
+  "offshoots": 0.3,
+  "droop": 0,
+  "diagonal": 1,
+  "blocks": {"log": "cactus"},
+  "plantLayers": [
+    {"name": "fruit", "blocks": {"red_candle[candles=3]": 1, "red_candle[candles=2]": 1, "sweet_berry_bush[age=3]": 1}, "side": "top", "chance": 0.6}
+  ]
+}

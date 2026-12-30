@@ -1,0 +1,17 @@
+{
+  "name": "fern_thicket",
+  "type": "bush",
+  "size": 3,
+  "sprawl": 1,
+  "coverage": 1,
+  "height": 3,
+  "branches": 0.08,
+  "fences": 0.37,
+  "leafAmount": 0.2,
+  "blocks": {"fence": "oak_fence", "gate": "oak_fence_gate", "leaves": "oak_leaves"},
+  "plantLayers": [
+    {"name": "flowering ferns", "blocks": "large_fern", "doubleHalf": "bottom", "onTop": "poppy", "chance": 0.06},
+    {"name": "tall ferns", "blocks": "large_fern", "chance": 0.18},
+    {"name": "ground", "blocks": {"fern": 3, "bush": 1}, "chance": 0.75}
+  ]
+}

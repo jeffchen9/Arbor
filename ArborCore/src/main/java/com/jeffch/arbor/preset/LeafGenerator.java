@@ -60,17 +60,17 @@ public record LeafGenerator(
         double envelopeEdge,
         LeafGenerator.ShadePruning shadePruning) {
 
-  /**
-   * Which foliage shade pruning removes: none, the shaded interior, or the outer shell.
-   */
-  public enum ShadeStyle {NONE, INTERIOR, EXTERIOR}
+    /**
+     * Which foliage shade pruning removes: none, the shaded interior, or the outer shell.
+     */
+    public enum ShadeStyle {NONE, INTERIOR, EXTERIOR}
 
-  /**
-   * Removes foliage by how far it is from the tree's center at each height.
-   *
-   * @param style     Which foliage is removed: none, the interior, or the exterior.
-   * @param threshold Normalized distance from the center, from 0 to 1, where removal changes over.
-   */
-  public record ShadePruning(ShadeStyle style, double threshold) {
-  }
+    /**
+     * Removes foliage by how far it is from the tree's center at each height.
+     *
+     * @param style     Which foliage is removed: none, the interior, or the exterior.
+     * @param threshold Normalized distance from the center, from 0 to 1, where removal changes over.
+     */
+    public record ShadePruning(ShadeStyle style, double threshold) {
+    }
 }

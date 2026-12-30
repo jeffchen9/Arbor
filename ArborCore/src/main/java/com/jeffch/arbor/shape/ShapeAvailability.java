@@ -35,45 +35,54 @@ import com.jeffch.arbor.preset.BlockRole;
  */
 public record ShapeAvailability(boolean wall, boolean fence, boolean gate, boolean stairs, boolean slab,
                                 boolean button, boolean sapling, boolean deadBush, boolean leaves) {
-  /**
-   * Which shapes this tree may use: those whose block type is switched on.
-   *
-   * @param blocks The tree's chosen blocks.
-   */
-  public static ShapeAvailability of(TreeBlocks blocks) {
-    return new ShapeAvailability(blocks.has(BlockRole.WALL), blocks.has(BlockRole.FENCE), blocks.has(BlockRole.GATE),
-            blocks.has(BlockRole.STAIRS), blocks.has(BlockRole.SLAB), blocks.has(BlockRole.BUTTON),
-            blocks.has(BlockRole.SAPLING), blocks.has(BlockRole.DEAD_BUSH), blocks.has(BlockRole.LEAVES));
-  }
+    /**
+     * Which shapes this tree may use: those whose block type is switched on.
+     *
+     * @param blocks The tree's chosen blocks.
+     */
+    public static ShapeAvailability of(TreeBlocks blocks) {
+        return new ShapeAvailability(blocks.has(BlockRole.WALL), blocks.has(BlockRole.FENCE), blocks.has(BlockRole.GATE),
+                blocks.has(BlockRole.STAIRS), blocks.has(BlockRole.SLAB), blocks.has(BlockRole.BUTTON),
+                blocks.has(BlockRole.SAPLING), blocks.has(BlockRole.DEAD_BUSH), blocks.has(BlockRole.LEAVES));
+    }
 
-  /**
-   * Every shape available.
-   */
-  public static ShapeAvailability allOn() {
-    return new ShapeAvailability(true, true, true, true, true, true, true, true, true);
-  }
+    /**
+     * Every shape available.
+     */
+    public static ShapeAvailability allOn() {
+        return new ShapeAvailability(true, true, true, true, true, true, true, true, true);
+    }
 
-  /**
-   * Survival lays out thin wood as walls and fences, which {@link SurvivalBlocks} then turns into logs.
-   */
-  public static ShapeAvailability survival() {
-    return new ShapeAvailability(true, true, false, false, false, false, false, false, true);
-  }
+    /**
+     * Survival lays out thin wood as walls and fences, which {@link SurvivalBlocks} then turns into logs.
+     */
+    public static ShapeAvailability survival() {
+        return new ShapeAvailability(true, true, false, false, false, false, false, false, true);
+    }
 
-  /**
-   * The class a wood segment uses when {@code wanted} may be unavailable: FULL, WALL or FENCE, or null to
-   * leave it out. A wall falls back to a fence, then a log. A fence falls back to a wall, then a log on
-   * the trunk, which is never left out, and otherwise nothing.
-   *
-   * @param wanted Class the segment's radius calls for.
-   * @param trunk  Whether the segment is part of a trunk.
-   */
-  public ShapeClass woodClass(ShapeClass wanted, boolean trunk) {
-    return switch (wanted) {
-      case FULL -> ShapeClass.FULL;
-      case WALL -> wall ? ShapeClass.WALL : fence ? ShapeClass.FENCE : ShapeClass.FULL;
-      case FENCE -> fence ? ShapeClass.FENCE : wall ? ShapeClass.WALL : trunk ? ShapeClass.FULL : null;
-      default -> throw new IllegalArgumentException("not a wood segment class: " + wanted);
-    };
-  }
+    /**
+     * Conquest Reforged has pieces of its own for every shape, whatever the design's blocks are.
+     *
+     * @param leaves Whether the tree has leaves.
+     */
+    public static ShapeAvailability conquest(boolean leaves) {
+        return new ShapeAvailability(true, true, true, true, true, true, true, true, leaves);
+    }
+
+    /**
+     * The class a wood segment uses when {@code wanted} may be unavailable: FULL, WALL or FENCE, or null to
+     * leave it out. A wall falls back to a fence, then a log. A fence falls back to a wall, then a log on
+     * the trunk, which is never left out, and otherwise nothing.
+     *
+     * @param wanted Class the segment's radius calls for.
+     * @param trunk  Whether the segment is part of a trunk.
+     */
+    public ShapeClass woodClass(ShapeClass wanted, boolean trunk) {
+        return switch (wanted) {
+            case FULL -> ShapeClass.FULL;
+            case WALL -> wall ? ShapeClass.WALL : fence ? ShapeClass.FENCE : ShapeClass.FULL;
+            case FENCE -> fence ? ShapeClass.FENCE : wall ? ShapeClass.WALL : trunk ? ShapeClass.FULL : null;
+            default -> throw new IllegalArgumentException("not a wood segment class: " + wanted);
+        };
+    }
 }

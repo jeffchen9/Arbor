@@ -22,11 +22,11 @@ package com.jeffch.arbor.preset;
  * A preset problem, with a message in the form {@code <file>: <json.path>: <problem>}.
  */
 public final class PresetException extends RuntimeException {
-  public PresetException(String message) {
-    super(message);
-  }
+    public PresetException(String message) {
+        super(message);
+    }
 
-  public PresetException(String message, Throwable cause) {
-    super(message, cause);
-  }
+    public PresetException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

@@ -31,17 +31,17 @@ import java.util.List;
  * @param options  Allowed values, for choice settings.
  */
 public record SettingField(String path, Kind kind, Object fallback, double min, double max, List<String> options) {
-  public String key() {
-    return path.substring(path.lastIndexOf('.') + 1);
-  }
+    public String key() {
+        return path.substring(path.lastIndexOf('.') + 1);
+    }
 
-  public boolean required() {
-    return fallback == null;
-  }
+    public boolean required() {
+        return fallback == null;
+    }
 
-  /**
-   * The type of value, which picks the editor control: a number, whole number, checkbox, list choice, text, x/y/z
-   * vector, number with variance, curve, weighted block list, block rule, or min/max range.
-   */
-  public enum Kind {NUMBER, INTEGER, BOOLEAN, CHOICE, TEXT, VECTOR, PARAM, CURVE, WEIGHTS, BLOCK_RULE, RANGE}
+    /**
+     * The type of value, which picks the editor control: a number, whole number, checkbox, list choice, text, x/y/z
+     * vector, number with variance, curve, weighted block list, block rule, min/max range, or list of texts.
+     */
+    public enum Kind {NUMBER, INTEGER, BOOLEAN, CHOICE, TEXT, VECTOR, PARAM, CURVE, WEIGHTS, BLOCK_RULE, RANGE, TEXTS}
 }

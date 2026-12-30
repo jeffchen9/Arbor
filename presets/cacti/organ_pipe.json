@@ -1,0 +1,15 @@
+{
+  "name": "organ_pipe",
+  "type": "cactus",
+  "height": 7,
+  "heightVariance": 0.35,
+  "stems": 12,
+  "stemSpread": 3,
+  "lean": 0,
+  "arms": 0,
+  "blocks": {"log": "cactus"},
+  "plantLayers": [
+    {"name": "flowers", "blocks": "cactus_flower", "side": "top", "chance": 0.3},
+    {"name": "side flowers", "blocks": {"medium_amethyst_bud": 2, "small_amethyst_bud": 1}, "side": "sides", "height": [0.7, 1], "chance": 0.08}
+  ]
+}

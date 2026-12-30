@@ -26,65 +26,61 @@ import com.jeffch.arbor.math.Vector3d;
  * @param normal Direction the ground faces; any length, with a positive y.
  */
 public record GroundPlane(Vector3d normal) {
-  public static final GroundPlane FLAT = new GroundPlane(Vector3d.UP);
-  /**
-   * Steepest slope a tree can stand on, in degrees.
-   */
-  public static final double MAX_DEGREES = 80;
+    public static final GroundPlane FLAT = new GroundPlane(Vector3d.UP);
+    /**
+     * Steepest slope a tree can stand on, in degrees.
+     */
+    public static final double MAX_DEGREES = 80;
 
-  private static final double CENTER = 0.5;
+    private static final double CENTER = 0.5;
 
-  public boolean flat() {
-    return normal.x() == 0 && normal.z() == 0;
-  }
-
-  /**
-   * Ground height at a horizontal position.
-   *
-   * @param x World x.
-   * @param z World z.
-   */
-  public double heightAt(double x, double z) {
-    return flat() ? 0 : -(normal.x() * (x - CENTER) + normal.z() * (z - CENTER)) / normal.y();
-  }
-
-  /**
-   * Where a line through this point along the normal meets the ground. Flat ground leaves the point unchanged.
-   *
-   * @param point Point the line passes through.
-   */
-  public Vector3d alongNormalToGround(Vector3d point) {
-    if (flat()) {
-      return point;
+    public boolean flat() {
+        return normal.x() == 0 && normal.z() == 0;
     }
-    Vector3d unit = normal.normalized();
-    return point.sub(unit.scale(unit.dot(point.sub(new Vector3d(CENTER, 0, CENTER)))));
-  }
 
-  /**
-   * How far the ground drops per block along its steepest direction.
-   */
-  public double steepness() {
-    return StrictMath.hypot(normal.x(), normal.z()) / normal.y();
-  }
+    /**
+     * Ground height at a horizontal position.
+     *
+     * @param x World x.
+     * @param z World z.
+     */
+    public double heightAt(double x, double z) {
+        return flat() ? 0 : -(normal.x() * (x - CENTER) + normal.z() * (z - CENTER)) / normal.y();
+    }
 
-  /**
-   * Angle of the slope from horizontal.
-   */
-  public double degrees() {
-    return StrictMath.toDegrees(StrictMath.atan(steepness()));
-  }
+    /**
+     * Where a line through this point along the normal meets the ground. Flat ground leaves the point unchanged.
+     *
+     * @param point Point the line passes through.
+     */
+    public Vector3d alongNormalToGround(Vector3d point) {
+        if (flat()) {
+            return point;
+        }
+        Vector3d unit = normal.normalized();
+        return point.sub(unit.scale(unit.dot(point.sub(new Vector3d(CENTER, 0, CENTER)))));
+    }
 
-  /**
-   * Whether the whole block at these coordinates is under the ground.
-   *
-   * @param x Block x.
-   * @param y Block y.
-   * @param z Block z.
-   */
-  public boolean buries(int x, int y, int z) {
-    double lowestCorner = heightAt(x + CENTER, z + CENTER)
-            - CENTER * (Math.abs(normal.x()) + Math.abs(normal.z())) / normal.y();
-    return y + 1 <= lowestCorner;
-  }
+    /**
+     * How far the ground drops per block along its steepest direction.
+     */
+    public double steepness() {
+        return StrictMath.hypot(normal.x(), normal.z()) / normal.y();
+    }
+
+    /**
+     * Angle of the slope from horizontal.
+     */
+    public double degrees() {
+        return StrictMath.toDegrees(StrictMath.atan(steepness()));
+    }
+
+    /**
+     * Whether the whole block at these coordinates is under the ground.
+     */
+    public boolean buries(int x, int y, int z) {
+        double lowestCorner = heightAt(x + CENTER, z + CENTER)
+                - CENTER * (Math.abs(normal.x()) + Math.abs(normal.z())) / normal.y();
+        return y + 1 <= lowestCorner;
+    }
 }

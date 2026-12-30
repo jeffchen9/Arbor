@@ -27,33 +27,33 @@ import java.util.List;
  * Measures generated trunks the way foresters do.
  */
 public final class TrunkMeasure {
-  /**
-   * Breast height, in blocks above the trunk base.
-   */
-  public static final double BREAST_HEIGHT = 1.3;
+    /**
+     * Breast height, in blocks above the trunk base.
+     */
+    public static final double BREAST_HEIGHT = 1.3;
 
-  private TrunkMeasure() {
-  }
-
-  /**
-   * Diameter of the first trunk at breast height.
-   *
-   * @param tree the generated tree.
-   * @return the diameter in blocks.
-   */
-  public static double breastDiameter(GeneratedTree tree) {
-    Branch trunk = tree.skeleton().branches().get(0);
-    List<Node> nodes = trunk.nodes();
-    double target = nodes.get(0).position().y() + BREAST_HEIGHT;
-    for (int i = 1; i < nodes.size(); i++) {
-      Node below = nodes.get(i - 1);
-      Node above = nodes.get(i);
-      if (above.position().y() >= target) {
-        double span = above.position().y() - below.position().y();
-        double t = span <= 0 ? 0 : (target - below.position().y()) / span;
-        return 2 * (below.radius() + (above.radius() - below.radius()) * t);
-      }
+    private TrunkMeasure() {
     }
-    return 2 * nodes.get(nodes.size() - 1).radius();
-  }
+
+    /**
+     * Diameter of the first trunk at breast height.
+     *
+     * @param tree the generated tree.
+     * @return the diameter in blocks.
+     */
+    public static double breastDiameter(GeneratedTree tree) {
+        Branch trunk = tree.skeleton().branches().get(0);
+        List<Node> nodes = trunk.nodes();
+        double target = nodes.get(0).position().y() + BREAST_HEIGHT;
+        for (int i = 1; i < nodes.size(); i++) {
+            Node below = nodes.get(i - 1);
+            Node above = nodes.get(i);
+            if (above.position().y() >= target) {
+                double span = above.position().y() - below.position().y();
+                double t = span <= 0 ? 0 : (target - below.position().y()) / span;
+                return 2 * (below.radius() + (above.radius() - below.radius()) * t);
+            }
+        }
+        return 2 * nodes.get(nodes.size() - 1).radius();
+    }
 }

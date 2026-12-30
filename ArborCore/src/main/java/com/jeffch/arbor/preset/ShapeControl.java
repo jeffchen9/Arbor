@@ -34,27 +34,25 @@ import com.jeffch.arbor.math.TreeRandom;
  */
 public record ShapeControl(Style style, double crownBase, Curve radius, Action action, double steer,
                            boolean relativeRadius, double lumpiness, double lumpSize) {
-  public boolean enabled() {
-    return style == Style.ENVELOPE;
-  }
+    public boolean enabled() {
+        return style == Style.ENVELOPE;
+    }
 
-  /**
-   * The crown shape of one tree, whose lumps depend on its seed.
-   *
-   * @param seed Tree seed.
-   */
-  public CrownEnvelope envelope(long seed) {
-    return new CrownEnvelope(crownBase, radius, relativeRadius, lumpiness, lumpSize,
-            Double.doubleToRawLongBits(TreeRandom.forPath(seed, "crown/lumps").nextDouble()));
-  }
+    /**
+     * The crown shape of one tree, whose lumps depend on its seed.
+     */
+    public CrownEnvelope envelope(long seed) {
+        return new CrownEnvelope(crownBase, radius, relativeRadius, lumpiness, lumpSize,
+                Double.doubleToRawLongBits(TreeRandom.forPath(seed, "crown/lumps").nextDouble()));
+    }
 
-  /**
-   * Whether a crown shape limits the branches.
-   */
-  public enum Style {NONE, ENVELOPE}
+    /**
+     * Whether a crown shape limits the branches.
+     */
+    public enum Style {NONE, ENVELOPE}
 
-  /**
-   * What a branch does at the crown shape: stop where it crosses it, or shrink to fit inside before growing.
-   */
-  public enum Action {STOP, SCALE_LENGTH}
+    /**
+     * What a branch does at the crown shape: stop where it crosses it, or shrink to fit inside before growing.
+     */
+    public enum Action {STOP, SCALE_LENGTH}
 }

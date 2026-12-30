@@ -31,84 +31,84 @@ import java.util.stream.Collectors;
  * The designs opened or saved last, newest first, kept in the user's preferences.
  */
 final class RecentFiles {
-  private static final int LIMIT = 10;
-  private static final String KEY = "recentFiles";
+    private static final int LIMIT = 10;
+    private static final String KEY = "recentFiles";
 
-  private final Preferences preferences;
+    private final Preferences preferences;
 
-  /**
-   * @param preferences Node the list is stored in.
-   */
-  RecentFiles(Preferences preferences) {
-    this.preferences = preferences;
-  }
-
-  List<Path> list() {
-    return preferences.get(KEY, "").lines().filter(line -> !line.isBlank()).map(Path::of).toList();
-  }
-
-  /**
-   * Puts a design at the top of the list.
-   *
-   * @param file Design just opened or saved.
-   */
-  void add(Path file) {
-    List<Path> files = new ArrayList<>(list());
-    Path added = file.toAbsolutePath().normalize();
-    files.remove(added);
-    files.add(0, added);
-    store(files);
-  }
-
-  /**
-   * Whether the design can still be opened; one that cannot is taken off the list.
-   *
-   * @param file Design on the list.
-   */
-  boolean stillThere(Path file) {
-    if (Files.isRegularFile(file)) {
-      return true;
+    /**
+     * @param preferences Node the list is stored in.
+     */
+    RecentFiles(Preferences preferences) {
+        this.preferences = preferences;
     }
-    List<Path> files = new ArrayList<>(list());
-    files.remove(file);
-    store(files);
-    return false;
-  }
 
-  void clear() {
-    preferences.remove(KEY);
-  }
-
-  /**
-   * Lists the designs in a menu, followed by Clear list.
-   *
-   * @param menu Menu to fill, replacing what it holds.
-   * @param open Told which design was chosen.
-   */
-  void fill(JMenu menu, Consumer<Path> open) {
-    menu.removeAll();
-    List<Path> files = list();
-    for (Path file : files) {
-      JMenuItem item = new JMenuItem(file.toString());
-      item.addActionListener(event -> open.accept(file));
-      menu.add(item);
+    List<Path> list() {
+        return preferences.get(KEY, "").lines().filter(line -> !line.isBlank()).map(Path::of).toList();
     }
-    if (!files.isEmpty()) {
-      menu.addSeparator();
-    }
-    JMenuItem clear = new JMenuItem("Clear list");
-    clear.setEnabled(!files.isEmpty());
-    clear.addActionListener(event -> clear());
-    menu.add(clear);
-  }
 
-  private void store(List<Path> files) {
-    int kept = Math.min(files.size(), LIMIT);
-    String text;
-    do {
-      text = files.stream().limit(kept--).map(Path::toString).collect(Collectors.joining("\n"));
-      // A preference holds only so much text; very long paths push out the oldest.
-    } while (text.length() > Preferences.MAX_VALUE_LENGTH);
-    preferences.put(KEY, text);
-  }
+    /**
+     * Puts a design at the top of the list.
+     *
+     * @param file Design just opened or saved.
+     */
+    void add(Path file) {
+        List<Path> files = new ArrayList<>(list());
+        Path added = file.toAbsolutePath().normalize();
+        files.remove(added);
+        files.add(0, added);
+        store(files);
+    }
+
+    /**
+     * Whether the design can still be opened; one that cannot is taken off the list.
+     *
+     * @param file Design on the list.
+     */
+    boolean stillThere(Path file) {
+        if (Files.isRegularFile(file)) {
+            return true;
+        }
+        List<Path> files = new ArrayList<>(list());
+        files.remove(file);
+        store(files);
+        return false;
+    }
+
+    void clear() {
+        preferences.remove(KEY);
+    }
+
+    /**
+     * Lists the designs in a menu, followed by Clear list.
+     *
+     * @param menu Menu to fill, replacing what it holds.
+     * @param open Told which design was chosen.
+     */
+    void fill(JMenu menu, Consumer<Path> open) {
+        menu.removeAll();
+        List<Path> files = list();
+        for (Path file : files) {
+            JMenuItem item = new JMenuItem(file.toString());
+            item.addActionListener(event -> open.accept(file));
+            menu.add(item);
+        }
+        if (!files.isEmpty()) {
+            menu.addSeparator();
+        }
+        JMenuItem clear = new JMenuItem("Clear list");
+        clear.setEnabled(!files.isEmpty());
+        clear.addActionListener(event -> clear());
+        menu.add(clear);
+    }
+
+    private void store(List<Path> files) {
+        int kept = Math.min(files.size(), LIMIT);
+        String text;
+        do {
+            text = files.stream().limit(kept--).map(Path::toString).collect(Collectors.joining("\n"));
+            // A preference holds only so much text; very long paths push out the oldest.
+        } while (text.length() > Preferences.MAX_VALUE_LENGTH);
+        preferences.put(KEY, text);
+    }
 }

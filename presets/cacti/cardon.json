@@ -1,0 +1,17 @@
+{
+  "name": "cardon",
+  "type": "cactus",
+  "height": 16,
+  "heightVariance": 0.25,
+  "arms": 14,
+  "armsFrom": 0.1,
+  "armsTo": 0.45,
+  "armRise": 0.95,
+  "offshoots": 0.35,
+  "droop": 0,
+  "blocks": {"log": "cactus"},
+  "plantLayers": [
+    {"name": "flowers", "blocks": "cactus_flower", "side": "top", "chance": 0.35},
+    {"name": "side flowers", "blocks": {"medium_amethyst_bud": 2, "small_amethyst_bud": 1}, "side": "sides", "height": [0.7, 1], "chance": 0.08}
+  ]
+}

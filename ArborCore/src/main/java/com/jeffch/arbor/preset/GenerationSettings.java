@@ -54,17 +54,17 @@ public record GenerationSettings(Mode mode, double first, double last, boolean c
                                  Param internodeLength, double spread, double spiral, int limit, double align,
                                  double balance, double threshold, double spacing, double locality) {
 
-  /**
-   * Placement method: random positions, a fixed count spaced evenly, a count per block of length, groups at a set
-   * spacing, plant-like node patterns, at the parent's bends, or all at the parent's base.
-   */
-  public enum Mode {FLOOD, ABSOLUTE, PROPORTIONAL, INTERVAL, PHYLLOTAXY, BIFURCATION, PARENT}
+    /**
+     * Placement method: random positions, a fixed count spaced evenly, a count per block of length, groups at a set
+     * spacing, plant-like node patterns, at the parent's bends, or all at the parent's base.
+     */
+    public enum Mode {FLOOD, ABSOLUTE, PROPORTIONAL, INTERVAL, PHYLLOTAXY, BIFURCATION, PARENT}
 
-  /**
-   * Node patterns: pairs that face one way, pairs that turn 90 degrees each node, pairs at random rolls, single
-   * children on alternate sides, single children at random rolls, or rings of several.
-   */
-  public enum Phyllotaxy {
-    OPPOSITE_DISTICHOUS, OPPOSITE_DECUSSATE, OPPOSITE_RANDOM, ALTERNATE_DISTICHOUS, ALTERNATE_RANDOM, WHORLED
-  }
+    /**
+     * Node patterns: pairs that face one way, pairs that turn 90 degrees each node, pairs at random rolls, single
+     * children on alternate sides, single children at random rolls, or rings of several.
+     */
+    public enum Phyllotaxy {
+        OPPOSITE_DISTICHOUS, OPPOSITE_DECUSSATE, OPPOSITE_RANDOM, ALTERNATE_DISTICHOUS, ALTERNATE_RANDOM, WHORLED
+    }
 }

@@ -24,10 +24,10 @@ package com.jeffch.arbor.preset;
  * @param gravity      Downward bend; negative values bend upward.
  * @param ancestor     Bend toward the parent; negative values bend away.
  * @param straightness Reduces noise near the base of the branch, from 0 to 1.
- * @param twist        Degrees the heading rotates around the branch's start direction.
- * @param curlUp       Degrees of bend toward the parent's direction.
- * @param curlRight    Degrees of bend sideways around the parent.
- * @param curlOut      Degrees of bend away from the parent.
+ * @param twist        Degrees per block the heading rotates around the branch's start direction.
+ * @param curlUp       Degrees per block of bend toward the parent's direction.
+ * @param curlRight    Degrees per block of bend sideways around the parent.
+ * @param curlOut      Degrees per block of bend away from the parent.
  * @param zigzag       Angle in degrees of the side-to-side zigzag.
  * @param zigzagLength Distance in blocks of each zigzag leg.
  */

@@ -18,6 +18,8 @@
 
 package com.jeffch.arbor.export;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 
 /**
@@ -30,70 +32,70 @@ import java.nio.file.Path;
  * @param format      File format.
  * @param rootDepth   Blocks the trunk continues below the paste point.
  */
-public record LibraryOptions(Path preset, int variants, Path folder, int dataVersion, ExportFormat format,
+public record LibraryOptions(Path preset, int variants, @Nullable Path folder, int dataVersion, ExportFormat format,
                              int rootDepth) {
-  public static final int MAX_VARIANTS = 1000;
-  public static final String USAGE = "arbor library <design.json> --variants <1-" + MAX_VARIANTS + ">"
-          + " [--out <folder>] [--data-version <n>] [--format schem|litematic|nbt] [--root-depth <0-"
-          + BatchExporter.MAX_ROOT_DEPTH + ">]";
+    public static final int MAX_VARIANTS = 1000;
+    public static final String USAGE = "arbor library <design.json> --variants <1-" + MAX_VARIANTS + ">"
+            + " [--out <folder>] [--data-version <n>] [--format schem|litematic|nbt] [--root-depth <0-"
+            + BatchExporter.MAX_ROOT_DEPTH + ">]";
 
-  /**
-   * Reads the arguments after {@code library}: one preset path plus the named options, in any order.
-   *
-   * @param args Command line arguments after {@code library}.
-   * @throws IllegalArgumentException With the usage text, for anything missing or unknown, or one line naming the
-   *                                  option whose value is out of range.
-   */
-  public static LibraryOptions parse(String[] args) {
-    Path preset = null;
-    Path folder = null;
-    ExportFormat format = ExportFormat.SCHEM;
-    Integer variants = null;
-    int dataVersion = SchematicWriter.DEFAULT_DATA_VERSION;
-    int rootDepth = 0;
-    try {
-      for (int i = 0; i < args.length; i++) {
-        switch (args[i]) {
-          case "--variants" -> variants = Integer.parseInt(value(args, ++i));
-          case "--out" -> folder = Path.of(value(args, ++i));
-          case "--data-version" -> dataVersion = Integer.parseInt(value(args, ++i));
-          case "--format" -> format = ExportFormat.parse(value(args, ++i));
-          case "--root-depth" -> rootDepth = Integer.parseInt(value(args, ++i));
-          default -> {
-            // Anything else is the preset path; an unknown option or a second path is an error.
-            if (args[i].startsWith("--") || preset != null) {
-              throw usage();
+    /**
+     * Reads the arguments after {@code library}: one preset path plus the named options, in any order.
+     *
+     * @param args Command line arguments after {@code library}.
+     * @throws IllegalArgumentException With the usage text, for anything missing or unknown, or one line naming the
+     *                                  option whose value is out of range.
+     */
+    public static LibraryOptions parse(String[] args) {
+        Path preset = null;
+        Path folder = null;
+        ExportFormat format = ExportFormat.SCHEM;
+        Integer variants = null;
+        int dataVersion = SchemWriter.DEFAULT_DATA_VERSION;
+        int rootDepth = 0;
+        try {
+            for (int i = 0; i < args.length; i++) {
+                switch (args[i]) {
+                    case "--variants" -> variants = Integer.parseInt(value(args, ++i));
+                    case "--out" -> folder = Path.of(value(args, ++i));
+                    case "--data-version" -> dataVersion = Integer.parseInt(value(args, ++i));
+                    case "--format" -> format = ExportFormat.parse(value(args, ++i));
+                    case "--root-depth" -> rootDepth = Integer.parseInt(value(args, ++i));
+                    default -> {
+                        // Anything else is the preset path; an unknown option or a second path is an error.
+                        if (args[i].startsWith("--") || preset != null) {
+                            throw usage();
+                        }
+                        preset = Path.of(args[i]);
+                    }
+                }
             }
-            preset = Path.of(args[i]);
-          }
+        } catch (IllegalArgumentException e) {
+            // Bad numbers, paths and format names all get the usage text.
+            throw usage();
         }
-      }
-    } catch (IllegalArgumentException e) {
-      // Bad numbers, paths and format names all get the usage text.
-      throw usage();
+        if (preset == null || variants == null || dataVersion < 1) {
+            throw usage();
+        }
+        ExportOptions.check("--variants", variants, 1, MAX_VARIANTS);
+        ExportOptions.checkRootDepth(rootDepth);
+        return new LibraryOptions(preset, variants, folder, dataVersion, format, rootDepth);
     }
-    if (preset == null || variants == null || dataVersion < 1) {
-      throw usage();
-    }
-    ExportOptions.check("--variants", variants, 1, MAX_VARIANTS);
-    ExportOptions.checkRootDepth(rootDepth);
-    return new LibraryOptions(preset, variants, folder, dataVersion, format, rootDepth);
-  }
 
-  /**
-   * The value that follows an option, or a usage error when the option is last.
-   *
-   * @param args  Command line arguments.
-   * @param index Position of the option.
-   */
-  private static String value(String[] args, int index) {
-    if (index >= args.length) {
-      throw usage();
+    /**
+     * The value that follows an option, or a usage error when the option is last.
+     *
+     * @param args  Command line arguments.
+     * @param index Position of the option.
+     */
+    private static String value(String[] args, int index) {
+        if (index >= args.length) {
+            throw usage();
+        }
+        return args[index];
     }
-    return args[index];
-  }
 
-  private static IllegalArgumentException usage() {
-    return new IllegalArgumentException("usage: " + USAGE);
-  }
+    private static IllegalArgumentException usage() {
+        return new IllegalArgumentException("usage: " + USAGE);
+    }
 }

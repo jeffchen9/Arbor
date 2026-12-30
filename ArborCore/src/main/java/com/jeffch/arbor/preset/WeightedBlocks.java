@@ -26,75 +26,75 @@ import java.util.List;
  * @param entries The choices, in order.
  */
 public record WeightedBlocks(List<Entry> entries) {
-  public static final String OFF = "off";
+    public static final String OFF = "off";
 
-  public WeightedBlocks {
-    entries = List.copyOf(entries);
-  }
-
-  public static WeightedBlocks of(String block) {
-    return new WeightedBlocks(List.of(new Entry(block, 1)));
-  }
-
-  /**
-   * The block a roll in [0, 1) lands on, ignoring {@link #OFF}. Null when no block has weight.
-   *
-   * @param roll Random value from 0 to 1.
-   */
-  public String pickBlock(double roll) {
-    double total = 0;
-    for (Entry entry : entries) {
-      if (entry.weight() > 0 && !entry.block().equals(OFF)) {
-        total += entry.weight();
-      }
+    public WeightedBlocks {
+        entries = List.copyOf(entries);
     }
-    double target = roll * total;
-    double running = 0;
-    String last = null;
-    for (Entry entry : entries) {
-      if (entry.weight() > 0 && !entry.block().equals(OFF)) {
-        last = entry.block();
-        running += entry.weight();
-        if (target < running) {
-          return last;
+
+    public static WeightedBlocks of(String block) {
+        return new WeightedBlocks(List.of(new Entry(block, 1)));
+    }
+
+    /**
+     * The block a roll in [0, 1) lands on, ignoring {@link #OFF}. Null when no block has weight.
+     *
+     * @param roll Random value from 0 to 1.
+     */
+    public String pickBlock(double roll) {
+        double total = 0;
+        for (Entry entry : entries) {
+            if (entry.weight() > 0 && !entry.block().equals(OFF)) {
+                total += entry.weight();
+            }
         }
-      }
+        double target = roll * total;
+        double running = 0;
+        String last = null;
+        for (Entry entry : entries) {
+            if (entry.weight() > 0 && !entry.block().equals(OFF)) {
+                last = entry.block();
+                running += entry.weight();
+                if (target < running) {
+                    return last;
+                }
+            }
+        }
+        return last;
     }
-    return last;
-  }
 
-  /**
-   * The entry a roll in [0, 1) lands on. Entries with no weight are never chosen.
-   *
-   * @param roll Random value from 0 to 1.
-   */
-  public String pick(double roll) {
-    double total = 0;
-    for (Entry entry : entries) {
-      total += entry.weight();
+    /**
+     * The entry a roll in [0, 1) lands on. Entries with no weight are never chosen.
+     *
+     * @param roll Random value from 0 to 1.
+     */
+    public String pick(double roll) {
+        double total = 0;
+        for (Entry entry : entries) {
+            total += entry.weight();
+        }
+        double target = roll * total;
+        double running = 0;
+        String last = entries.get(0).block();
+        for (Entry entry : entries) {
+            if (entry.weight() <= 0) {
+                continue;
+            }
+            last = entry.block();
+            running += entry.weight();
+            if (target < running) {
+                return entry.block();
+            }
+        }
+        return last;
     }
-    double target = roll * total;
-    double running = 0;
-    String last = entries.get(0).block();
-    for (Entry entry : entries) {
-      if (entry.weight() <= 0) {
-        continue;
-      }
-      last = entry.block();
-      running += entry.weight();
-      if (target < running) {
-        return entry.block();
-      }
-    }
-    return last;
-  }
 
-  /**
-   * One weighted block choice.
-   *
-   * @param block  Block name, optionally with a state such as wheat[age=7], or off.
-   * @param weight Relative likelihood; 0 or less is never chosen.
-   */
-  public record Entry(String block, double weight) {
-  }
+    /**
+     * One weighted block choice.
+     *
+     * @param block  Block name, optionally with a state such as wheat[age=7], or off.
+     * @param weight Relative likelihood; 0 or less is never chosen.
+     */
+    public record Entry(String block, double weight) {
+    }
 }

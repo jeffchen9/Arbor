@@ -24,25 +24,25 @@ import java.util.List;
  * Finds branch ends too thin for a fence, which leaves imply instead of wood.
  */
 public final class ImpliedTips {
-  private ImpliedTips() {
-  }
+    private ImpliedTips() {
+    }
 
-  /**
-   * Returns the node where the implied tail begins. Segments from this node onward are not
-   * drawn as wood. A result of the last node index means nothing is implied.
-   *
-   * @param branch     Branch to check.
-   * @param thinRadius Radius below which the tip is implied by leaves.
-   */
-  public static int tailStart(Branch branch, double thinRadius) {
-    List<Node> nodes = branch.nodes();
-    int start = nodes.size() - 1;
-    if (nodes.get(start).radius() >= thinRadius) {
-      return start;
+    /**
+     * Returns the node where the implied tail begins. Segments from this node onward are not
+     * drawn as wood. A result of the last node index means nothing is implied.
+     *
+     * @param branch     Branch to check.
+     * @param thinRadius Radius below which the tip is implied by leaves.
+     */
+    public static int tailStart(Branch branch, double thinRadius) {
+        List<Node> nodes = branch.nodes();
+        int start = nodes.size() - 1;
+        if (nodes.get(start).radius() >= thinRadius) {
+            return start;
+        }
+        while (start > 0 && nodes.get(start - 1).radius() < thinRadius) {
+            start--;
+        }
+        return start;
     }
-    while (start > 0 && nodes.get(start - 1).radius() < thinRadius) {
-      start--;
-    }
-    return start;
-  }
 }

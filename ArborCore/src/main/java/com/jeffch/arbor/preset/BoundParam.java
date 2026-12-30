@@ -25,7 +25,7 @@ package com.jeffch.arbor.preset;
  * @param profile Multiplier curve over normalized position along the parent or branch.
  */
 public record BoundParam(double value, Curve profile) {
-  public double at(double t) {
-    return value * profile.eval(t);
-  }
+    public double at(double t) {
+        return value * profile.eval(t);
+    }
 }

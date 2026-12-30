@@ -33,20 +33,20 @@ import com.jeffch.arbor.math.Vector3d;
  */
 public record ForceSettings(String name, Type type, Vector3d vector, Vector3d position, double strength, double falloff,
                             Wind wind) {
-  /**
-   * How a force pushes: one fixed way, toward a point, around an axis, or as height-dependent gusty wind.
-   */
-  public enum Type {DIRECTION, ATTRACTOR, CURL, WIND}
+    /**
+     * How a force pushes: one fixed way, toward a point, around an axis, or as height-dependent gusty wind.
+     */
+    public enum Type {DIRECTION, ATTRACTOR, CURL, WIND}
 
-  /**
-   * How a wind force varies across a tree.
-   *
-   * @param directionVariance Largest random turn of the wind's heading per tree, in degrees.
-   * @param gust              How much gusts raise and lower the wind through the tree, from 0 to 1.
-   * @param gustSize          Typical size of a gust, in blocks.
-   * @param heightPower       How fast wind grows from ground to tree top; 0 is even, 1 is linear.
-   * @param flexibility       Extra bend on thin branches; a branch 1 block in radius or thicker gets none.
-   */
-  public record Wind(double directionVariance, double gust, double gustSize, double heightPower, double flexibility) {
-  }
+    /**
+     * How a wind force varies across a tree.
+     *
+     * @param directionVariance Largest random turn of the wind's heading per tree, in degrees.
+     * @param gust              How much gusts raise and lower the wind through the tree, from 0 to 1.
+     * @param gustSize          Typical size of a gust, in blocks.
+     * @param heightPower       How fast wind grows from ground to tree top; 0 is even, 1 is linear.
+     * @param flexibility       Extra bend on thin branches; a branch 1 block in radius or thicker gets none.
+     */
+    public record Wind(double directionVariance, double gust, double gustSize, double heightPower, double flexibility) {
+    }
 }

@@ -41,6 +41,7 @@ package com.jeffch.arbor.preset;
  * @param smoothFenceDepth       Surface blocks at most this deep inside the trunk can become fences.
  * @param buttonChance           Probability from 0 to 1 of a button on each eligible trunk face.
  * @param buttonSpacing          Minimum distance in blocks between trunk buttons.
+ * @param smoothRoots            Whether roots are softened with stairs and slabs.
  * @param tipCanopyDensity       Leaf density a thin branch tip needs to stay; 0 keeps bare tips.
  * @param fineBranchChance       Probability from 0 to 1 of hinting a too-fine branch with a fence arm or gate.
  * @param fineGateChance         Probability from 0 to 1 that such a hint is an open gate instead of a fence arm.
@@ -49,7 +50,11 @@ package com.jeffch.arbor.preset;
  * @param voxelRandomness        Overall irregularity of shape thresholds and branch tips, from 0 to 1.
  * @param leafBlockDensity       Leaf density needed for a full leaf block; 0 places no leaf blocks.
  * @param trimToCanopy           Whether walls and fences stop at the last point with leaves at or above them.
- * @param survival               Whether the tree uses only logs, wood and naturally decaying leaves.
+ * @param mode                   Which blocks the tree is built from.
+ * @param conquestWood           Conquest Reforged wood of the whole tree, empty until picked.
+ * @param conquestLeaves         Conquest Reforged leaves of the whole tree, empty until picked, or none.
+ * @param conquestLeafAmount     Multiplier for how many leaf blocks a Conquest Reforged tree gets.
+ * @param conquestTwigAmount     Multiplier for how much of a Conquest Reforged tree's thin wood carries twigs.
  */
 public record VoxelSettings(
         double fullRadius,
@@ -66,6 +71,7 @@ public record VoxelSettings(
         int deadBushDensity,
         double deadBushOffFenceChance,
         boolean smoothTrunk,
+        boolean smoothRoots,
         double smoothStairDepth,
         double smoothSlabDepth,
         double smoothWallDepth,
@@ -80,27 +86,60 @@ public record VoxelSettings(
         double voxelRandomness,
         double leafBlockDensity,
         boolean trimToCanopy,
-        boolean survival) {
+        Mode mode,
+        String conquestWood,
+        String conquestLeaves,
+        double conquestLeafAmount,
+        double conquestTwigAmount) {
+    /**
+     * Which blocks a tree is built from.
+     */
+    public enum Mode {ADVANCED, SURVIVAL, CONQUEST}
 
-  /**
-   * Survival's own values, with every shape survival cannot use switched off.
-   *
-   * @param full         Radius above which branches are full blocks.
-   * @param wall         Radius above which branches are walls.
-   * @param trunkFull    A trunk thinner than this uses only walls and fences; 0 turns this off.
-   * @param implied      Branch ends thinner than this are drawn as leaves instead of wood.
-   * @param leafSize     Radius in blocks of the leaf clusters that replace those ends.
-   * @param leafStrength Density from 0 to 1 of those replacement clusters.
-   * @param tipDensity   Leaf density a thin branch tip needs to stay; 0 keeps bare tips.
-   * @param trim         Whether walls and fences stop at the last point with leaves at or above them.
-   * @param randomness   Overall irregularity of shape thresholds and branch tips, from 0 to 1.
-   * @param leafDensity  Leaf density needed for a full leaf block.
-   */
-  VoxelSettings forSurvival(double full, double wall, double trunkFull, double implied, double leafSize,
-                            double leafStrength, double tipDensity, boolean trim, double randomness,
-                            double leafDensity) {
-    return new VoxelSettings(full, wall, 0, 1, 0, 0, 0, implied, leafSize, leafStrength, 0, deadBushDensity, 0,
-            false, smoothStairDepth, smoothSlabDepth, smoothWallDepth, smoothFenceDepth, 0, buttonSpacing, tipDensity,
-            0, 0, trunkFull, saplingLeafDensity, randomness, leafDensity, trim, true);
-  }
+    public boolean survival() {
+        return mode == Mode.SURVIVAL;
+    }
+
+    public boolean conquest() {
+        return mode == Mode.CONQUEST;
+    }
+
+
+    /**
+     * The same thicknesses for a dead tree, whose bare wood is not hidden, trimmed or replaced by leaves.
+     *
+     * @param standing   Whether the trunk is upright, so its surface may be softened.
+     * @param deadBushes Share of the crowded twigs that carry a dead bush.
+     */
+    public VoxelSettings bare(boolean standing, double deadBushes) {
+        return new VoxelSettings(fullRadius, wallRadius, 0, 1, gateChance, gateInWallChance,
+                openGateChance, 0, impliedLeafSize, impliedLeafStrength, deadBushes, 2, 0.3, standing && smoothTrunk,
+                smoothRoots, smoothStairDepth, smoothSlabDepth, smoothWallDepth, smoothFenceDepth,
+                standing ? buttonChance : 0, buttonSpacing, 0, fineBranchChance, fineGateChance, trunkFullRadius,
+                saplingLeafDensity, voxelRandomness, 0, false, mode, conquestWood, conquestLeaves,
+                conquestLeafAmount, conquestTwigAmount);
+    }
+
+    /**
+     * Survival's own values, with every shape survival cannot use switched off.
+     *
+     * @param full         Radius above which branches are full blocks.
+     * @param wall         Radius above which branches are walls.
+     * @param trunkFull    A trunk thinner than this uses only walls and fences; 0 turns this off.
+     * @param implied      Branch ends thinner than this are drawn as leaves instead of wood.
+     * @param leafSize     Radius in blocks of the leaf clusters that replace those ends.
+     * @param leafStrength Density from 0 to 1 of those replacement clusters.
+     * @param tipDensity   Leaf density a thin branch tip needs to stay; 0 keeps bare tips.
+     * @param trim         Whether walls and fences stop at the last point with leaves at or above them.
+     * @param randomness   Overall irregularity of shape thresholds and branch tips, from 0 to 1.
+     * @param leafDensity  Leaf density needed for a full leaf block.
+     */
+    VoxelSettings forSurvival(double full, double wall, double trunkFull, double implied, double leafSize,
+                              double leafStrength, double tipDensity, boolean trim, double randomness,
+                              double leafDensity) {
+        return new VoxelSettings(full, wall, 0, 1, 0, 0, 0, implied, leafSize, leafStrength, 0, deadBushDensity, 0,
+                false, false, smoothStairDepth, smoothSlabDepth, smoothWallDepth, smoothFenceDepth, 0, buttonSpacing, tipDensity,
+                0, 0, trunkFull, saplingLeafDensity, randomness, leafDensity, trim, Mode.SURVIVAL, conquestWood, conquestLeaves,
+                conquestLeafAmount, conquestTwigAmount);
+    }
 }

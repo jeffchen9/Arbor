@@ -28,64 +28,64 @@ import static java.nio.file.StandardWatchEventKinds.*;
  * Reports preset saves, watching the folder so editors that replace the file are still seen.
  */
 public final class PresetWatcher implements AutoCloseable {
-  private static final long DEBOUNCE_NANOS = TimeUnit.MILLISECONDS.toNanos(150);
-  private static final long POLL_MILLIS = 25;
+    private static final long DEBOUNCE_NANOS = TimeUnit.MILLISECONDS.toNanos(150);
+    private static final long POLL_MILLIS = 25;
 
-  private final Path fileName;
-  private final Runnable onChange;
-  private final WatchService service;
+    private final Path fileName;
+    private final Runnable onChange;
+    private final WatchService service;
 
-  /**
-   * Watches the file's folder on a background thread and calls {@code onChange} when the file is created, changed or
-   * deleted.
-   *
-   * @param file     File to watch.
-   * @param onChange Runs when the file changes.
-   */
-  public PresetWatcher(Path file, Runnable onChange) throws IOException {
-    Path absolute = file.toAbsolutePath().normalize();
-    fileName = absolute.getFileName();
-    this.onChange = onChange;
-    service = FileSystems.getDefault().newWatchService();
-    absolute.getParent().register(service, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE);
-    Thread thread = new Thread(this::run, "preset-watcher");
-    thread.setDaemon(true);
-    thread.start();
-  }
-
-  /**
-   * Waits for folder events and reports the ones about the watched file, until closed.
-   */
-  private void run() {
-    long lastChange = -1;
-    try {
-      while (true) {
-        WatchKey key = service.poll(POLL_MILLIS, TimeUnit.MILLISECONDS);
-        if (key != null) {
-          for (WatchEvent<?> event : key.pollEvents()) {
-            if (event.kind() == OVERFLOW || fileName.equals(event.context())) {
-              lastChange = System.nanoTime();
-            }
-          }
-          if (!key.reset()) {
-            return;
-          }
-        }
-        if (lastChange >= 0 && System.nanoTime() - lastChange >= DEBOUNCE_NANOS) {
-          lastChange = -1;
-          onChange.run();
-        }
-      }
-    } catch (InterruptedException | ClosedWatchServiceException e) {
-      Thread.currentThread().interrupt();
+    /**
+     * Watches the file's folder on a background thread and calls {@code onChange} when the file is created, changed or
+     * deleted.
+     *
+     * @param file     File to watch.
+     * @param onChange Runs when the file changes.
+     */
+    public PresetWatcher(Path file, Runnable onChange) throws IOException {
+        Path absolute = file.toAbsolutePath().normalize();
+        fileName = absolute.getFileName();
+        this.onChange = onChange;
+        service = FileSystems.getDefault().newWatchService();
+        absolute.getParent().register(service, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE);
+        Thread thread = new Thread(this::run, "preset-watcher");
+        thread.setDaemon(true);
+        thread.start();
     }
-  }
 
-  /**
-   * Stops watching.
-   */
-  @Override
-  public void close() throws IOException {
-    service.close();
-  }
+    /**
+     * Waits for folder events and reports the ones about the watched file, until closed.
+     */
+    private void run() {
+        long lastChange = -1;
+        try {
+            while (true) {
+                WatchKey key = service.poll(POLL_MILLIS, TimeUnit.MILLISECONDS);
+                if (key != null) {
+                    for (WatchEvent<?> event : key.pollEvents()) {
+                        if (event.kind() == OVERFLOW || fileName.equals(event.context())) {
+                            lastChange = System.nanoTime();
+                        }
+                    }
+                    if (!key.reset()) {
+                        return;
+                    }
+                }
+                if (lastChange >= 0 && System.nanoTime() - lastChange >= DEBOUNCE_NANOS) {
+                    lastChange = -1;
+                    onChange.run();
+                }
+            }
+        } catch (InterruptedException | ClosedWatchServiceException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Stops watching.
+     */
+    @Override
+    public void close() throws IOException {
+        service.close();
+    }
 }

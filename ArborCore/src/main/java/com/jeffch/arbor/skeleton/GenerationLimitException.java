@@ -22,7 +22,7 @@ package com.jeffch.arbor.skeleton;
  * The preset would generate more geometry than the safety limits allow.
  */
 public final class GenerationLimitException extends RuntimeException {
-  public GenerationLimitException(String message) {
-    super(message);
-  }
+    public GenerationLimitException(String message) {
+        super(message);
+    }
 }

@@ -18,13 +18,14 @@
 
 package com.jeffch.arbor.viewer;
 
+import org.jspecify.annotations.Nullable;
+
 import java.nio.file.Path;
 
 /**
  * Parsed viewer command line.
  *
  * @param preset            Preset file, or null to start with a new tree.
- * @param seed              Tree seed.
  * @param screenshot        File to save and exit, or null for an interactive window.
  * @param assets            Folder from --assets, or null if it was not given.
  * @param realisticLighting Whether to start with sun lighting and shadows instead of Minecraft shading.
@@ -48,61 +49,78 @@ import java.nio.file.Path;
  * @param sceneSettings     Value of each forest scene option given, such as --scene-density, by option; the rest
  *                          keep their defaults.
  * @param sceneSeed         Seed from --scene-seed, or null for the tree seed.
+ * @param display           A flat, to-scale picture for publishing, or null for none.
  */
-public record ViewerOptions(Path preset, long seed, Path screenshot, Path assets, boolean realisticLighting,
-                            boolean views, int variations, boolean highDetail, double[] closeup, int view,
-                            boolean wireframe, java.util.List<Path> compare, ViewerState.LeafView leafView,
-                            java.util.List<String> leafLevels, Double leafThreshold, Double leafOpacity,
+public record ViewerOptions(@Nullable Path preset, long seed, @Nullable Path screenshot, @Nullable Path assets,
+                            boolean realisticLighting,
+                            boolean views, int variations, boolean highDetail, double @Nullable [] closeup, int view,
+                            boolean wireframe, java.util.List<Path> compare, ViewerState.@Nullable LeafView leafView,
+                            java.util.List<String> leafLevels, @Nullable Double leafThreshold,
+                            @Nullable Double leafOpacity,
                             java.util.Map<String, Double> environment, boolean scene,
-                            java.util.Map<String, Double> sceneSettings, Long sceneSeed) {
-  /**
-   * The leaf cloud's threshold range, {low, high}, as the editor's Leaf density slider allows.
-   */
-  public static final double[] LEAF_THRESHOLD = {0, 0.95};
-  /**
-   * The leaf cloud's opacity range, {low, high}.
-   */
-  public static final double[] LEAF_OPACITY = {0.05, 6};
+                            java.util.Map<String, Double> sceneSettings, @Nullable Long sceneSeed,
+                            @Nullable Display display) {
+    public static final int DEFAULT_PIXELS_PER_BLOCK = 32;
+    public static final int MIN_PIXELS_PER_BLOCK = 4;
+    public static final int MAX_PIXELS_PER_BLOCK = 128;
+    /**
+     * The leaf cloud's threshold range, {low, high}, as the editor's Leaf density slider allows.
+     */
+    public static final double[] LEAF_THRESHOLD = {0, 0.95};
+    /**
+     * The leaf cloud's opacity range, {low, high}.
+     */
+    public static final double[] LEAF_OPACITY = {0.05, 6};
+    public static final int MAX_VARIATIONS = 9;
+    public static final java.util.List<String> VIEWS = java.util.List.of("front", "side", "three-quarter", "top");
+    /**
+     * The --leaf-view names, in {@link ViewerState.LeafView} order after normal, which is the editor's own and has no
+     * option.
+     */
+    public static final java.util.List<String> LEAF_VIEWS = java.util.List.of("isolate", "dim", "colors");
 
-  /**
-   * A leaf cloud setting, refused with its name and range when it is out of range.
-   *
-   * @param name  The setting's name in the message.
-   * @param value The value.
-   * @param range {low, high}, both allowed.
-   */
-  public static double leafSetting(String name, double value, double[] range) {
-    if (!(value >= range[0] && value <= range[1])) {
-      throw new IllegalArgumentException(name + " must be a number from " + range[0] + " to " + range[1]);
+    /**
+     * A leaf cloud setting, refused with its name and range when it is out of range.
+     *
+     * @param name  The setting's name in the message.
+     * @param value The value.
+     * @param range {low, high}, both allowed.
+     */
+    public static double leafSetting(String name, double value, double[] range) {
+        if (!(value >= range[0] && value <= range[1])) {
+            throw new IllegalArgumentException(name + " must be a number from " + range[0] + " to " + range[1]);
+        }
+        return value;
     }
-    return value;
-  }
-  public static final int MAX_VARIATIONS = 9;
-  public static final java.util.List<String> VIEWS = java.util.List.of("front", "side", "three-quarter", "top");
-  /**
-   * The --leaf-view names, in {@link ViewerState.LeafView} order after normal, which is the editor's own and has no
-   * option.
-   */
-  public static final java.util.List<String> LEAF_VIEWS = java.util.List.of("isolate", "dim", "colors");
 
-  /**
-   * The leaf view a --leaf-view name stands for.
-   *
-   * @param name One of {@link #LEAF_VIEWS}.
-   */
-  public static ViewerState.LeafView leafView(String name) {
-    if (!LEAF_VIEWS.contains(name)) {
-      throw new IllegalArgumentException("leaf view must be one of " + LEAF_VIEWS + ", not \"" + name + "\"");
+    /**
+     * The leaf view a --leaf-view name stands for.
+     *
+     * @param name One of {@link #LEAF_VIEWS}.
+     */
+    public static ViewerState.LeafView leafView(String name) {
+        if (!LEAF_VIEWS.contains(name)) {
+            throw new IllegalArgumentException("leaf view must be one of " + LEAF_VIEWS + ", not \"" + name + "\"");
+        }
+        return ViewerState.LeafView.values()[LEAF_VIEWS.indexOf(name) + 1];
     }
-    return ViewerState.LeafView.values()[LEAF_VIEWS.indexOf(name) + 1];
-  }
 
-  /**
-   * Whether a leaf view only works with chosen levels: isolate and dim bring out some leaves against the rest.
-   *
-   * @param view The leaf view.
-   */
-  public static boolean needsLevels(ViewerState.LeafView view) {
-    return view == ViewerState.LeafView.ISOLATE || view == ViewerState.LeafView.DIM;
-  }
+    /**
+     * Whether a leaf view only works with chosen levels: isolate and dim bring out some leaves against the rest.
+     *
+     * @param view The leaf view.
+     */
+    public static boolean needsLevels(ViewerState.LeafView view) {
+        return view == ViewerState.LeafView.ISOLATE || view == ViewerState.LeafView.DIM;
+    }
+
+    /**
+     * A flat, to-scale picture of the tree alone, with shadows and ambient occlusion.
+     *
+     * @param side           Whether it looks from the side rather than the front.
+     * @param pixelsPerBlock Pixels along each block's edge.
+     * @param transparent    Whether the background is left transparent.
+     */
+    public record Display(boolean side, int pixelsPerBlock, boolean transparent) {
+    }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "berry_bush",
+  "type": "bush",
+  "size": 3,
+  "sprawl": 0.8,
+  "coverage": 1,
+  "height": 2,
+  "branches": 0.12,
+  "fences": 0.31,
+  "leafAmount": 0.2,
+  "blocks": {"fence": "spruce_fence", "gate": "spruce_fence_gate", "leaves": "oak_leaves"},
+  "plantLayers": [
+    {"name": "berries", "blocks": "sweet_berry_bush[age=3]", "chance": 0.25},
+    {"name": "ground", "blocks": {"short_grass": 2, "fern": 1}, "chance": 0.7}
+  ]
+}

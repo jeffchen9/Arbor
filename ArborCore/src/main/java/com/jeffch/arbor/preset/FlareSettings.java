@@ -27,6 +27,14 @@ package com.jeffch.arbor.preset;
  * @param lobes  Number of root-like bulges around the branch; 0 flares evenly.
  * @param noise  Irregularity of the flare around the branch, from 0 to 1.
  * @param angle  Rotation of the lobes around the branch, in degrees.
+ * @param rootLength How far a surface root runs out from each lobe of a trunk, in blocks; 0 for no roots.
+ * @param rootHeight Height of a root where it leaves the trunk, in blocks.
+ * @param rootDepth  How far roots continue down into the ground, in blocks.
  */
-public record FlareSettings(double radius, double height, double pinch, int lobes, double noise, Param angle) {
+public record FlareSettings(double radius, double height, double pinch, int lobes, double noise, Param angle,
+                            double rootLength, double rootHeight, double rootDepth) {
+    /**
+     * A plain trunk base: no flare and no roots.
+     */
+    public static final FlareSettings NONE = new FlareSettings(0, 0, 1, 0, 0, Param.of(0), 0, 1, 0);
 }

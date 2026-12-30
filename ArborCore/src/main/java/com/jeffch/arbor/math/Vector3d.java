@@ -26,79 +26,79 @@ package com.jeffch.arbor.math;
  * @param z the north-south coordinate, in blocks; positive is south.
  */
 public record Vector3d(double x, double y, double z) {
-  public static final Vector3d ZERO = new Vector3d(0, 0, 0);
-  public static final Vector3d UP = new Vector3d(0, 1, 0);
+    public static final Vector3d ZERO = new Vector3d(0, 0, 0);
+    public static final Vector3d UP = new Vector3d(0, 1, 0);
 
-  /**
-   * Add vectors.
-   *
-   * @param other the other vector.
-   * @return the sum vector.
-   */
-  public Vector3d add(Vector3d other) {
-    return new Vector3d(x + other.x, y + other.y, z + other.z);
-  }
+    /**
+     * Add vectors.
+     *
+     * @param other the other vector.
+     * @return the sum vector.
+     */
+    public Vector3d add(Vector3d other) {
+        return new Vector3d(x + other.x, y + other.y, z + other.z);
+    }
 
-  /**
-   * Subtract vectors.
-   *
-   * @param other the other vector.
-   * @return the difference vector.
-   */
-  public Vector3d sub(Vector3d other) {
-    return new Vector3d(x - other.x, y - other.y, z - other.z);
-  }
+    /**
+     * Subtract vectors.
+     *
+     * @param other the other vector.
+     * @return the difference vector.
+     */
+    public Vector3d sub(Vector3d other) {
+        return new Vector3d(x - other.x, y - other.y, z - other.z);
+    }
 
-  /**
-   * Multiply vector by a scalar.
-   *
-   * @param a the scalar.
-   * @return the scaled vector.
-   */
-  public Vector3d scale(double a) {
-    return new Vector3d(x * a, y * a, z * a);
-  }
+    /**
+     * Multiply vector by a scalar.
+     *
+     * @param a the scalar.
+     * @return the scaled vector.
+     */
+    public Vector3d scale(double a) {
+        return new Vector3d(x * a, y * a, z * a);
+    }
 
-  /**
-   * Get the cross product.
-   *
-   * @param other the other vector.
-   * @return the dot product.
-   */
-  public double dot(Vector3d other) {
-    return x * other.x + y * other.y + z * other.z;
-  }
+    /**
+     * Get the cross product.
+     *
+     * @param other the other vector.
+     * @return the dot product.
+     */
+    public double dot(Vector3d other) {
+        return x * other.x + y * other.y + z * other.z;
+    }
 
-  /**
-   * Get the cross product.
-   *
-   * @param other the other vector.
-   * @return the cross product.
-   */
-  public Vector3d cross(Vector3d other) {
-    return new Vector3d(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x);
-  }
+    /**
+     * Get the cross product.
+     *
+     * @param other the other vector.
+     * @return the cross product.
+     */
+    public Vector3d cross(Vector3d other) {
+        return new Vector3d(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x);
+    }
 
-  /**
-   * Get the norm of the vector.
-   *
-   * @return the norm.
-   */
-  public double length() {
-    return Math.sqrt(dot(this));
-  }
+    /**
+     * Get the norm of the vector.
+     *
+     * @return the norm.
+     */
+    public double length() {
+        return Math.sqrt(dot(this));
+    }
 
-  /**
-   * Get the unit vector, or zero when this vector has no usable length.
-   *
-   * @return the unit vector.
-   */
-  public Vector3d normalized() {
-    double length = length();
-    return length < 1e-12 ? ZERO : scale(1 / length);
-  }
+    /**
+     * Get the unit vector, or zero when this vector has no usable length.
+     *
+     * @return the unit vector.
+     */
+    public Vector3d normalized() {
+        double length = length();
+        return length < 1e-12 ? ZERO : scale(1 / length);
+    }
 
-  public Vector3d lerp(Vector3d other, double t) {
-    return add(other.sub(this).scale(t));
-  }
+    public Vector3d lerp(Vector3d other, double t) {
+        return add(other.sub(this).scale(t));
+    }
 }

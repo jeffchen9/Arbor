@@ -1,0 +1,16 @@
+{
+  "name": "saguaro",
+  "type": "cactus",
+  "height": 12,
+  "heightVariance": 0.3,
+  "arms": 5,
+  "armsFrom": 0.35,
+  "armsTo": 0.65,
+  "armRise": 0.95,
+  "offshoots": 0.1,
+  "droop": 0.08,
+  "blocks": {"log": {"rule": "height", "bands": [{"below": 0.05, "block": "acacia_log"}, {"block": "cactus"}]}},
+  "plantLayers": [
+    {"name": "flowers", "blocks": "cactus_flower", "side": "top", "chance": 0.6}
+  ]
+}

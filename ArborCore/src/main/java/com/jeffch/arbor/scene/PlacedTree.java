@@ -21,12 +21,12 @@ package com.jeffch.arbor.scene;
 /**
  * One tree planted in a scene.
  *
- * @param x       World x of the block the trunk stands on.
- * @param y       World y of the paste point: the block at the foot of the trunk.
- * @param z       World z of the block the trunk stands on.
- * @param seed    Seed this tree was grown from.
- * @param height  Height of the finished tree in blocks.
- * @param radius  Crown radius in blocks, measured from the trunk.
+ * @param x      World x of the block the trunk stands on.
+ * @param y      World y of the paste point: the block at the foot of the trunk.
+ * @param z      World z of the block the trunk stands on.
+ * @param seed   Seed this tree was grown from.
+ * @param height Height of the finished tree in blocks.
+ * @param radius Crown radius in blocks, measured from the trunk.
  */
 public record PlacedTree(int x, int y, int z, long seed, int height, double radius) {
 }

@@ -22,27 +22,27 @@ package com.jeffch.arbor.preset;
  * A place in the tree where a block can be chosen. A role with no block picked is switched off.
  */
 public enum BlockRole {
-  LOG("log"),
-  JUNCTION("junction"),
-  CUT_END("cutEnd"),
-  PLANKS("planks"),
-  STAIRS("stairs"),
-  SLAB("slab"),
-  WALL("wall"),
-  FENCE("fence"),
-  GATE("gate"),
-  BUTTON("button"),
-  SAPLING("sapling"),
-  DEAD_BUSH("deadBush"),
-  LEAVES("leaves");
+    LOG("log"),
+    JUNCTION("junction"),
+    CUT_END("cutEnd"),
+    PLANKS("planks"),
+    STAIRS("stairs"),
+    SLAB("slab"),
+    WALL("wall"),
+    FENCE("fence"),
+    GATE("gate"),
+    BUTTON("button"),
+    SAPLING("sapling"),
+    DEAD_BUSH("deadBush"),
+    LEAVES("leaves");
 
-  private final String jsonKey;
+    private final String jsonKey;
 
-  BlockRole(String jsonKey) {
-    this.jsonKey = jsonKey;
-  }
+    BlockRole(String jsonKey) {
+        this.jsonKey = jsonKey;
+    }
 
-  public String jsonKey() {
-    return jsonKey;
-  }
+    public String jsonKey() {
+        return jsonKey;
+    }
 }
